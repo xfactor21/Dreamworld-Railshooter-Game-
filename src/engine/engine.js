@@ -463,7 +463,7 @@ export class Omni3DEngine {
       const loc=this.locomotion, pp=loc.pathProgress, cam=this.camera;
       const nearby=this.enemies.filter(e=>e.userData.alive&&e.userData.active&&!e.userData.isBoss&&e.position.distanceTo(cam.position)<34);
       let speedMult=1.0, alertMsg=null;
-      if(pp>=this.cfg.bossRules.stallAt&&this.boss.userData.alive){ speedMult=this.cfg.bossRules.stallSpeed; alertMsg=`BOSS ARENA: ${this.cfg.bossName}`; }
+      if(pp>=this.cfg.bossRules.stallAt&&this.boss.userData.alive){ speedMult=0; alertMsg=`BOSS ARENA: ${this.cfg.bossName}`; } // hard gate (Game Off S5): the cart stops dead at the stall until the boss dies — no more crawling to the finish with it alive
       else for(const w of this.stallWindows){
         if(w.cleared||pp<w.a||pp>w.b) continue;
         if(nearby.length>0&&w.t<w.timeout){ speedMult=w.speed; w.t+=dt; alertMsg='TRACK STALLED! CLEAR THE AMBUSH!'; }
