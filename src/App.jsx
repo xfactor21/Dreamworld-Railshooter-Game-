@@ -1,0 +1,352 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Play, Zap, Sparkles, AlertTriangle, ArrowLeft, Award, Compass, Settings as SettingsIcon, Skull } from 'lucide-react';
+import { Omni3DEngine, MirrorHub, QuestScene, applyUpgrades, resolveConfig, UPGRADES, ABILITIES, VERSION as ENGINE_VERSION } from './engine/index.js';
+
+const BUILD = '0.01'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+import { DREAMWORLD, NIGHTS, PROLOGUE, ENDING, SPEAKERS } from './engine/presets/dreamworld.js';
+
+const WORLDS = DREAMWORLD.worlds;
+const MODES = ['RAIL_SPLINE', 'FREE_ROAM_FPS', 'SIX_DOF_FLIGHT'];
+const INIT_HUD = { score: 0, combo: 1, health: 100, empCharge: 100, kills: 0, shotsFired: 0, shotsHit: 0, fps: 60, mode: 'RAIL_SPLINE', progressPct: 0, combatAlert: null, damageFlash: false, bossState: null, hitDir: null, threats: [], hint: null };
+const HUB_PROMPT = 'USE JOYSTICK OR TAP ANY MIRROR TO WALK UP & BE SUCKED IN';
+
+function Joystick({ onChange }) {
+  const [k, setK] = useState({ x: 0, y: 0 });
+  const upd = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const d = Math.min(36, Math.hypot(dx, dy)), a = Math.atan2(dy, dx);
+    const x = Math.cos(a) * d, y = Math.sin(a) * d;
+    setK({ x, y }); onChange(x / 36, -y / 36);
+  };
+  const end = () => { setK({ x: 0, y: 0 }); onChange(0, 0); };
+  return (
+    <div
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); upd(e); }}
+      onPointerMove={(e) => { if (e.buttons) upd(e); }}
+      onPointerUp={end} onPointerCancel={end}
+      className="relative w-24 h-24 rounded-full bg-[#0e041d]/85 border-2 border-[#00f3ff]/50 flex items-center justify-center touch-none shadow-[0_0_25px_rgba(0,243,255,0.25)]"
+    >
+      <div className="w-10 h-10 rounded-full g-knob pointer-events-none" style={{ transform: `translate(${k.x}px, ${k.y}px)` }} />
+    </div>
+  );
+}
+
+/** Optional real music: set window.OMNI_MUSIC = { theme: '/audio/theme.wav', quest1: '...', world1: '...', hub: '...' } in index.html. Keys fall back to `theme`. Starts on the first tap. */
+function useMusic(key, muted) {
+  useEffect(() => {
+    const m = typeof window !== 'undefined' && window.OMNI_MUSIC; if (!m || muted) return;
+    const src = m[key] || m.theme; if (!src) return;
+    const a = new Audio(src); a.loop = true; a.volume = 0; let raf, started = false;
+    const go = () => { if (started) return; started = true; a.play().then(() => { const t0 = performance.now(), f = () => { a.volume = Math.min(0.55, ((performance.now() - t0) / 3000) * 0.55); if (a.volume < 0.55) raf = requestAnimationFrame(f); }; f(); }).catch(() => {}); };
+    go(); window.addEventListener('pointerdown', go, { once: true });
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('pointerdown', go); a.pause(); };
+  }, [key, muted]);
+}
+
+/** Typed narration cards (or a cutscene video when a segment's cutscene.src is set). Segments play in order; tap to advance. */
+function Cards({ segments, onDone }) {
+  const [si, setSi] = useState(0), [i, setI] = useState(0), [n, setN] = useState(0), [fail, setFail] = useState({});
+  const seg = segments[si], beats = seg.beats, b = beats[Math.min(i, beats.length - 1)] || { text: '' }, sp = SPEAKERS[b.speaker] || { name: '', color: '#9ca3af' };
+  const nextSeg = () => { if (si < segments.length - 1) { setSi(si + 1); setI(0); } else onDone(); };
+  useEffect(() => { setN(0); const id = setInterval(() => setN((x) => Math.min(b.text.length, x + 2)), 28); return () => clearInterval(id); }, [si, i]);
+  const tap = () => { if (n < b.text.length) setN(b.text.length); else if (i < beats.length - 1) setI(i + 1); else nextSeg(); };
+  if (seg.cutscene && seg.cutscene.src && !fail[si]) return (
+    <div className="absolute inset-0 z-40 bg-black"><video src={seg.cutscene.src} autoPlay playsInline onEnded={nextSeg} onError={() => setFail({ ...fail, [si]: true })} className="w-full h-full object-cover" /><button onClick={nextSeg} className="absolute top-4 right-4 px-3 py-2 rounded-xl bg-black/60 border border-white/30 text-xs font-bold">SKIP ▶▶</button></div>);
+  return (
+    <div onClick={tap} className="absolute inset-0 z-40 flex flex-col items-center justify-center px-8 text-center bg-black cursor-pointer">
+      <p className="text-xs font-black tracking-[0.3em] uppercase mb-4" style={{ color: sp.color }}>{sp.name}</p>
+      <p className="text-xl leading-relaxed text-gray-100 max-w-md min-h-[8rem]" style={{ fontStyle: b.speaker === 'chris' ? 'italic' : 'normal' }}>{b.text.slice(0, n)}</p>
+      {b.sign && n >= b.text.length && <p className="mt-2 text-sm font-black tracking-widest text-[#00f3ff]">✕ SIGN NOTICED: {b.sign}</p>}
+      <p className="absolute bottom-10 text-[11px] text-gray-500 tracking-widest">TAP TO CONTINUE</p>
+      <button onClick={(e) => { e.stopPropagation(); onDone(); }} className="absolute top-4 right-4 px-3 py-2 rounded-xl bg-white/5 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>
+    </div>);
+}
+
+export default function App() {
+  const [screen, setScreen] = useState('landing'); // landing | settings | hallway | gameplay | results
+  const [level, setLevel] = useState(1);
+  const [runId, setRunId] = useState(0);
+  const [hud, setHud] = useState(INIT_HUD);
+  const [result, setResult] = useState(null);
+  const [line, setLine] = useState(null), lineTimer = useRef(null);
+  const [mode, setMode] = useState('free'), [night, setNight] = useState(0), [owned, setOwned] = useState([]), ownedRef = useRef([]);
+  const [cards, setCards] = useState(null), [qstate, setQstate] = useState(null), [offer, setOffer] = useState(null), questRef = useRef(null);
+  const [save, setSave] = useState(() => { try { return JSON.parse(localStorage.getItem('xf-dreamworld-save')); } catch (e) { return null; } });
+  const persist = (n, o) => { const s = { night: n, owned: o }; setSave(s); try { localStorage.setItem('xf-dreamworld-save', JSON.stringify(s)); } catch (e) { /* ignore */ } };
+  const setOwnedBoth = (o) => { ownedRef.current = o; setOwned(o); };
+  const showLine = (l) => {
+    clearTimeout(lineTimer.current); setLine(l);
+    if (l) { lineTimer.current = setTimeout(() => setLine(null), (l.hold || 3) * 1000 + 800); const base = window.OMNI_AUDIO_BASE; if (base && settingsRef.current.voice !== false) { try { new Audio(base + l.clip + '.mp3').play().catch(() => {}); } catch (e) { /* no clip */ } } }
+  };
+  const goCards = (segments, next) => { setCards({ segments, next }); setScreen('cards'); };
+  const segDay = (n) => ({ cutscene: NIGHTS[n].day.cutscene, beats: NIGHTS[n].day.beats }), segIntro = (n) => ({ cutscene: NIGHTS[n].cutscene, beats: NIGHTS[n].intro }), segOutro = (n) => (NIGHTS[n].outro.length ? [{ cutscene: {}, beats: NIGHTS[n].outro }] : []);
+  const beginStory = (resume) => {
+    const n = resume ? resume.night : 0, first = !resume, o = resume ? resume.owned : ['sign-1'];
+    setMode('story'); setNight(n); setOwnedBoth(o); setLine(null);
+    goCards(first ? [segDay(0), { cutscene: PROLOGUE.cutscene, beats: PROLOGUE.beats }, segIntro(0)] : [segIntro(n)], 'quest');
+  };
+  const rideNight = () => { setLine(null); setLevel(NIGHTS[night].world); setRunId((n) => n + 1); setScreen('gameplay'); };
+  const pickUpgrade = (id) => { const nn = night + 1, o = [...ownedRef.current, id, `sign-${nn + 1}`]; setOwnedBoth(o); setNight(nn); persist(nn, o); goCards([...segOutro(night), segDay(nn), segIntro(nn)], 'quest'); };
+  const [prompt, setPrompt] = useState(HUB_PROMPT);
+  const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true });
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  useMusic(screen === 'quest' ? `quest${night + 1}` : screen === 'gameplay' ? `world${level}` : screen === 'hallway' ? 'hub' : 'theme', settings.muted); // engine + hub read this live, so sliders apply instantly
+  const mountRef = useRef(null), engineRef = useRef(null), hallRef = useRef(null), reticleRef = useRef(null);
+
+  const startLevel = (id) => { setLine(null); setLevel(id); setRunId((n) => n + 1); setScreen('gameplay'); };
+  const finish = (s, won) => { setResult({ ...s, won }); setScreen('results'); };
+
+  useEffect(() => {
+    if ((screen !== 'hallway' && screen !== 'gameplay' && screen !== 'quest') || !mountRef.current) return;
+    const el = mountRef.current;
+    if (screen === 'hallway') {
+      setPrompt(HUB_PROMPT);
+      const h = new MirrorHub(el, WORLDS, settingsRef.current, { onPrompt: setPrompt, onEnter: startLevel });
+      hallRef.current = h;
+      return () => { h.dispose(); hallRef.current = null; };
+    }
+    if (screen === 'quest') {
+      const N = NIGHTS[night], parts = applyUpgrades(resolveConfig({}), ownedRef.current).cartParts;
+      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, settings: settingsRef.current }, { onState: setQstate, onDialogue: showLine, onComplete: () => { persist(night, ownedRef.current); setScreen('garage'); } });
+      qs.on('objective', ({ id }) => { const o = N.quest.objectives.find((x) => x.id === id); if (o && o.unlocks) { const next = [...new Set([...ownedRef.current, o.unlocks])]; setOwnedBoth(next); qs.setCartParts(applyUpgrades(resolveConfig({}), next).cartParts); } });
+      questRef.current = qs; window.__xf = { ...(window.__xf || {}), quest: () => qs };
+      return () => { qs.dispose(); questRef.current = null; };
+    }
+    setHud(INIT_HUD);
+    const base = { ...WORLDS[level], settings: settingsRef.current }, cfg = mode === 'story' ? applyUpgrades(resolveConfig(base), ownedRef.current) : base;
+    const e = new Omni3DEngine(el, cfg, {
+      onStateUpdate: (s) => setHud((p) => ({ ...p, ...s })),
+      onReticle: (x, y, lock, cine) => {
+        const el = reticleRef.current; if (!el) return;
+        el.style.display = 'block';
+        el.style.transform = `translate(${(x * 0.5 + 0.5) * innerWidth}px, ${(0.5 - y * 0.5) * innerHeight}px) translate(-50%,-50%) scale(${lock ? 1.45 : 1})`;
+        el.style.borderColor = lock ? '#ff0055' : cine ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.4)';
+        el.firstChild.style.background = lock ? '#ff0055' : '#00f3ff';
+      },
+      onDialogue: showLine,
+      onLevelComplete: (s) => finish(s, true),
+      onGameOver: (s) => finish(s, false),
+    });
+    engineRef.current = e; window.__xf = { ...(window.__xf || {}), engine: () => e };
+    return () => { e.dispose(); engineRef.current = null; };
+  }, [screen, level, runId, night, mode]);
+
+  const cfg = WORLDS[level];
+  const cycleMode = () => engineRef.current?.setLocomotionMode(MODES[(MODES.indexOf(hud.mode) + 1) % MODES.length]);
+  const acc = result && result.shotsFired > 0 ? Math.min(100, Math.round((result.shotsHit / result.shotsFired) * 100)) : 100;
+
+  return (
+    <div className="relative w-full h-full bg-[#040208] text-white font-sans overflow-hidden select-none">
+      {(screen === 'hallway' || screen === 'gameplay' || screen === 'quest') && <div ref={mountRef} className="absolute inset-0 z-0 touch-none" />}
+      {screen === 'gameplay' && hud.damageFlash && <div className="absolute inset-0 z-20 pointer-events-none bg-red-600/35 border-4 border-[#ff0055]" />}
+      {line && (screen === 'gameplay' || screen === 'results' || screen === 'quest') && (
+        <div className="absolute left-0 right-0 z-30 px-5 pointer-events-none" style={{ bottom: screen === 'gameplay' ? 150 : screen === 'quest' ? 130 : 90 }}>
+          <div className="max-w-md mx-auto text-center px-4 py-2 rounded-xl bg-black/60 border border-white/10"><span className="text-[11px] font-black tracking-widest uppercase mr-2" style={{ color: line.color || '#9ca3af' }}>{line.name}</span><span className="text-sm italic text-gray-100">{line.text}</span></div>
+        </div>
+      )}
+
+      {screen === 'landing' && (
+        <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 py-12 g-bg">
+          <div className="text-center mt-10 space-y-3">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#ff007f]/15 border border-[#ff007f]/40 text-[#ff007f] text-[11px] font-bold tracking-widest uppercase"><Sparkles className="w-3.5 h-3.5" /><span>studio planet.X • Omni3D Engine</span></div>
+            <h1 className="text-6xl font-black tracking-tighter g-title">xFactor</h1>
+            <p className="text-sm font-extrabold tracking-[0.38em] text-[#00f3ff] uppercase">IN DREAMWORLD</p>
+          </div>
+          <div className="w-full max-w-xs space-y-4">
+            <button onClick={() => beginStory(null)} className="w-full py-4 rounded-2xl g-btn text-white font-black tracking-widest shadow-[0_0_30px_rgba(255,0,127,0.55)] active:scale-95 flex items-center justify-center gap-3"><Play className="w-5 h-5 fill-current" /><span>BEGIN THE NIGHT</span></button>
+            {save && <button onClick={() => beginStory(save)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">CONTINUE • NIGHT {save.night + 1}</button>}
+            <button onClick={() => { setMode('free'); setScreen('hallway'); }} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#ff007f]/40 text-white font-bold tracking-widest active:scale-95">ENTER MIRROR HALLWAY (FREE PLAY)</button>
+            <button onClick={() => setScreen('settings')} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>ENGINE SETTINGS</span></button>
+          </div>
+          <div className="text-center space-y-1"><p className="text-[11px] text-gray-400 font-semibold">Rail • Free-Roam • 6-DOF • 4 Boss Arenas</p><p className="text-[10px] text-gray-600 tracking-widest">xFactor in Dreamworld v{BUILD} • Omni3D {ENGINE_VERSION}</p></div>
+        </div>
+      )}
+
+      {screen === 'settings' && (
+        <div className="relative z-10 flex flex-col justify-between h-full px-6 py-8 bg-[#05020a] max-w-md mx-auto">
+          <div className="space-y-6">
+            <div className="flex items-center gap-4"><button onClick={() => setScreen('landing')} className="p-2.5 rounded-xl bg-[#140824] border border-[#00f3ff]/30 text-[#00f3ff]"><ArrowLeft className="w-5 h-5" /></button><h2 className="text-xl font-black tracking-wider">CONTROL & ENGINE SETTINGS</h2></div>
+            <p className="text-[11px] text-gray-500 tracking-widest -mt-3">xFactor in Dreamworld v{BUILD} • Omni3D engine {ENGINE_VERSION}</p>
+            <div className="p-5 rounded-2xl bg-[#0e051a] border border-[#ff007f]/30 space-y-4">
+              <h3 className="text-xs font-extrabold text-[#ff007f] uppercase tracking-widest">Camera Controls</h3>
+              <div className="grid grid-cols-2 gap-2">
+                {[['cinematic', 'CINEMATIC', 'Camera is directed. You steer the reticle.'], ['manual', 'MANUAL', 'You turn the camera yourself (360°).']].map(([id, label, sub]) => (
+                  <button key={id} onClick={() => setSettings({ ...settings, controlMode: id })} className={`p-3 rounded-xl border text-left ${(settings.controlMode || 'cinematic') === id ? 'border-[#00f3ff] bg-[#00f3ff]/10' : 'border-white/15 bg-[#130724]'}`}><p className="text-xs font-black">{label}</p><p className="text-[10px] text-gray-400 mt-1">{sub}</p></button>
+                ))}
+              </div>
+              {[['autoFire', 'Auto-fire when aiming at a target'], ['warnings', 'Incoming-shot warning arrows'], ['compass', 'Enemy compass arrow (easier mode)'], ['questArrow', 'Quest direction arrow'], ['invertX', 'Manual mode: drag right = look right'], ['invertY', 'Manual mode: drag down = look down'], ['muted', 'Mute audio']].map(([key, label]) => (
+                <label key={key} className="flex items-center justify-between cursor-pointer"><span className="text-sm text-gray-200">{label}</span><input type="checkbox" checked={settings[key]} onChange={(e) => setSettings({ ...settings, [key]: e.target.checked })} className="w-5 h-5 accent-[#ff007f]" /></label>
+              ))}
+              <div className="space-y-2 pt-2">
+                <div className="flex justify-between text-xs text-gray-400"><span>Manual mode: Auto-Turn Assist (0 = off)</span><span>{settings.assist.toFixed(2)}</span></div>
+                <input type="range" min="0" max="1" step="0.05" value={settings.assist} onChange={(e) => setSettings({ ...settings, assist: parseFloat(e.target.value) })} className="w-full accent-[#ff007f]" />
+              </div>
+              <div className="space-y-2 pt-2">
+                <div className="flex justify-between text-xs text-gray-400"><span>Reticle / Look Sensitivity</span><span>{settings.sensitivity.toFixed(2)}x</span></div>
+                <input type="range" min="0.25" max="2.5" step="0.05" value={settings.sensitivity} onChange={(e) => setSettings({ ...settings, sensitivity: parseFloat(e.target.value) })} className="w-full accent-[#00f3ff]" />
+              </div>
+            </div>
+          </div>
+          <button onClick={() => setScreen('landing')} className="w-full py-4 rounded-2xl bg-[#ff007f] text-white font-black tracking-widest">SAVE & RETURN</button>
+        </div>
+      )}
+
+      {screen === 'hallway' && (
+        <div className="absolute inset-0 z-10 flex flex-col justify-between p-5 pointer-events-none">
+          <div className="flex justify-between items-center pointer-events-auto hud-interactive">
+            <button onClick={() => setScreen('landing')} className="px-3.5 py-2 rounded-xl bg-[#0b0416]/90 border border-[#00f3ff]/40 text-[#00f3ff] text-xs font-bold flex items-center gap-1.5"><ArrowLeft className="w-4 h-4" /><span>MENU</span></button>
+            <div className="px-3.5 py-2 rounded-xl bg-[#0b0416]/90 border border-[#ff007f]/40 text-[#ff007f] text-xs font-extrabold tracking-widest">3D MIRROR HUB</div>
+          </div>
+          <div className="flex flex-col items-center gap-3 pointer-events-auto hud-interactive max-w-md mx-auto w-full">
+            <Joystick onChange={(x, y) => hallRef.current?.setMoveInput(x, y)} />
+            <div className="w-full bg-[#0b0416]/90 border border-[#00f3ff]/40 p-3.5 rounded-2xl text-center space-y-2">
+              <p className="text-[11px] font-black text-[#00f3ff] tracking-wider">{prompt}</p>
+              <div className="grid grid-cols-4 gap-2 pt-1">{[1, 2, 3, 4].map((id) => <button key={id} onClick={() => startLevel(id)} className="py-2 px-1 rounded-xl bg-[#160829] border border-white/15 text-[10px] font-extrabold active:scale-95">MIRROR {id}</button>)}</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {screen === 'gameplay' && (
+        <div className="absolute inset-0 z-10 flex flex-col justify-between p-4 pointer-events-none">
+          <div className="space-y-2">
+            <div className="flex justify-between items-start gap-2">
+              <div className="px-3.5 py-2 rounded-xl bg-[#090314]/85 border border-[#ff007f]/40 space-y-1">
+                <div className="flex items-center gap-2"><span className="text-[10px] text-gray-400 font-bold uppercase">{cfg.name} • {hud.fps} FPS</span><span className="px-1.5 py-0.5 rounded bg-[#ff007f]/25 text-[#ff007f] text-[10px] font-black">{hud.combo}x</span></div>
+                <p className="text-lg font-mono font-black text-[#00f3ff]">{hud.score.toLocaleString()} PTS</p>
+              </div>
+              <div className="flex items-center gap-2 pointer-events-auto hud-interactive">
+                <div className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/30 text-right"><p className="text-[9px] text-gray-400 font-bold">INTEGRITY</p><p className="text-xs font-mono font-black">{Math.round((hud.health / (hud.maxHealth || 100)) * 100)}%</p></div>
+                <button onClick={cycleMode} className="px-3 py-2 rounded-xl bg-[#160829]/90 border border-[#00f3ff]/50 text-[#00f3ff] text-[10px] font-black flex items-center gap-1"><Compass className="w-3.5 h-3.5" /><span>{hud.mode}</span></button>
+                <button onClick={() => setScreen('hallway')} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">HUB</button>
+              </div>
+            </div>
+            <div className="w-full bg-white/10 h-1.5 rounded-full overflow-hidden"><div className="h-full g-bar" style={{ width: `${hud.progressPct}%` }} /></div>
+            {hud.bossState && (
+              <div className="w-full bg-[#12041f]/95 border border-[#ff0055] p-2.5 rounded-xl space-y-1 shadow-[0_0_25px_rgba(255,0,85,0.5)]">
+                <div className="flex justify-between text-[10px] font-black text-[#ff0055] tracking-widest"><span>{hud.bossState.name}</span><span>{hud.bossState.hp} / {hud.bossState.maxHp} HP</span></div>
+                <div className="w-full bg-black/60 h-2 rounded-full overflow-hidden"><div className="h-full g-boss" style={{ width: `${(hud.bossState.hp / hud.bossState.maxHp) * 100}%` }} /></div>
+              </div>
+            )}
+          </div>
+
+          <div ref={reticleRef} className="absolute left-0 top-0 w-8 h-8 rounded-full border-2 pointer-events-none" style={{ display: 'none', transition: 'transform 60ms linear' }}><div className="absolute left-1/2 top-1/2 w-1.5 h-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full" /></div>
+
+          {(() => {
+            const at = (d) => { const a = Math.atan2(-d.dpitch, -d.dyaw); return { a, left: `${50 + Math.cos(a) * 43}%`, top: `${50 + Math.sin(a) * 41}%` }; };
+            return (<>
+              {hud.hitDir && (() => { const s = at(hud.hitDir); return <div className="absolute pointer-events-none" style={{ left: s.left, top: s.top, width: 160, height: 160, transform: 'translate(-50%,-50%)', background: 'radial-gradient(circle, rgba(255,0,60,0.8), transparent 68%)', opacity: Math.max(0, 1 - hud.hitDir.age / 1.4) }} />; })()}
+              {settings.warnings !== false && hud.threats.filter((t) => !t.on).map((t, i) => { const s = at(t); return <div key={i} className="absolute pointer-events-none text-[#ff3366] font-black animate-pulse" style={{ left: s.left, top: s.top, transform: `translate(-50%,-50%) rotate(${s.a}rad)`, fontSize: 26 }}>➤</div>; })}
+            </>);
+          })()}
+          {settings.compass && hud.hint && !hud.hint.on && (() => {
+            const a = Math.atan2(-hud.hint.dpitch, -hud.hint.dyaw);
+            return (
+              <div className="absolute left-1/2 top-1/2 pointer-events-none" style={{ transform: `translate(${Math.cos(a) * 34}vmin, ${Math.sin(a) * 34}vmin)` }}>
+                <div className="text-[#ffee00] text-3xl font-black -translate-x-1/2 -translate-y-1/2" style={{ transform: `translate(-50%,-50%) rotate(${a}rad)` }}>➤</div>
+                <p className="text-[9px] font-black text-[#ffee00] whitespace-nowrap -translate-x-1/2 text-center">{hud.hint.name} • {hud.hint.dist}m</p>
+              </div>
+            );
+          })()}
+          {hud.combatAlert && <div className="self-center px-5 py-2 rounded-full bg-[#ff0055]/90 border border-white text-xs font-black tracking-widest uppercase animate-pulse flex items-center gap-2"><AlertTriangle className="w-4 h-4" /><span>{hud.combatAlert}</span></div>}
+
+          <div className="space-y-2">
+            {hud.abilities && hud.abilities.length > 0 && (
+              <div className="flex gap-2 justify-center pointer-events-auto hud-interactive">
+                {hud.abilities.map((a) => (
+                  <button key={a.id} onClick={() => engineRef.current?.useAbility(a.id)} className={`px-3 py-2 rounded-xl border text-[11px] font-black tracking-wider ${a.active ? 'border-[#ffee00] text-black bg-[#ffee00]' : a.ready ? 'border-[#00f3ff] text-[#00f3ff] bg-[#0b0416]/90' : 'border-white/15 text-gray-500 bg-[#0b0416]/80'}`} style={!a.ready && !a.active ? { backgroundImage: `linear-gradient(90deg, rgba(0,243,255,0.25) ${a.pct * 100}%, transparent 0)` } : undefined}>{a.label}</button>
+                ))}
+              </div>
+            )}
+            {hud.mode !== 'RAIL_SPLINE' && (
+              <div className="flex items-center justify-center gap-2 pointer-events-auto hud-interactive bg-[#090314]/85 p-2 rounded-2xl border border-[#00f3ff]/30 w-fit mx-auto">
+                <button onPointerDown={() => engineRef.current?.setMoveInput(1, 0)} onPointerUp={() => engineRef.current?.setMoveInput(0, 0)} onPointerLeave={() => engineRef.current?.setMoveInput(0, 0)} className="px-4 py-2 rounded-xl bg-[#180a2e] text-xs font-black text-[#00f3ff]">▲ FWD</button>
+                <button onPointerDown={() => engineRef.current?.jump()} className="px-4 py-2 rounded-xl bg-[#ff007f] text-xs font-black">JUMP / ASCEND</button>
+                <button onPointerDown={() => engineRef.current?.setMoveInput(-1, 0)} onPointerUp={() => engineRef.current?.setMoveInput(0, 0)} onPointerLeave={() => engineRef.current?.setMoveInput(0, 0)} className="px-4 py-2 rounded-xl bg-[#180a2e] text-xs font-black text-gray-300">▼ BACK</button>
+              </div>
+            )}
+            <div className="bg-[#090314]/90 border border-[#00f3ff]/35 p-3.5 rounded-2xl flex items-center justify-between pointer-events-auto hud-interactive">
+              <div><p className="text-xs font-black text-[#ff007f] uppercase">{cfg.weaponName}</p><p className="text-[10px] text-gray-300">{(settings.controlMode || 'cinematic') === 'manual' ? 'Drag to look • tap to shoot • swipe UP for EMP' : 'Drag to aim • auto-fires on target • tap to shoot'}</p></div>
+              {(settings.controlMode || 'cinematic') === 'manual' && <button onClick={() => engineRef.current?.turnAround()} className="px-3 py-2 rounded-xl bg-[#160829] border border-[#ffee00]/50 text-[#ffee00] font-black text-xs">⟲ REAR</button>}
+              <button onClick={() => engineRef.current?.triggerEMP()} disabled={hud.empCharge < 100} className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 ${hud.empCharge >= 100 ? 'g-emp text-black animate-pulse' : 'bg-white/10 text-gray-400'}`}><Zap className="w-4 h-4" /><span>{hud.empCharge >= 100 ? 'X-EMP READY' : `EMP ${hud.empCharge}%`}</span></button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {screen === 'cards' && cards && <Cards key={cards.next + cards.segments[0].beats[0].text} segments={cards.segments} onDone={() => { if (cards.next === 'landing') setMode('free'); setScreen(cards.next); }} />}
+
+      {screen === 'quest' && (
+        <div className="absolute inset-0 z-10 flex flex-col justify-between p-4 pointer-events-none">
+          <div className="flex justify-between items-start gap-2">
+            <div className="px-3.5 py-2 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/40 max-w-[72%] space-y-1">
+              <p className="text-[10px] font-black tracking-widest text-[#ff007f] uppercase">{NIGHTS[night].title}</p>
+              {qstate && qstate.objectives.map((o) => <p key={o.id} className={`text-xs ${o.done ? 'line-through text-gray-500' : o.locked ? 'text-gray-500' : 'text-white'}`}>{o.done ? '✓' : o.locked ? '🔒' : '▸'} {o.label}{o.count > 1 && !o.done ? ` (${o.progress}/${o.count})` : ''}</p>)}
+            </div>
+            <button onClick={() => questRef.current?.skip()} className="pointer-events-auto hud-interactive px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>
+          </div>
+          {settings.questArrow !== false && qstate && qstate.target && !qstate.complete && (() => {
+            const t = qstate.target, ahead = Math.abs(t.dyaw) < 0.5, a = ahead ? -Math.PI / 2 : -t.dyaw > 0 ? 0 : Math.PI;
+            return <div className="absolute pointer-events-none text-center" style={{ left: `${50 + Math.cos(a) * 30}%`, top: `${44 + Math.sin(a) * 22}%`, transform: 'translate(-50%,-50%)' }}><div className="text-[#ffee00] text-3xl font-black" style={{ transform: `rotate(${a}rad)` }}>➤</div><p className="text-[10px] font-black text-[#ffee00] whitespace-nowrap">{t.label} • {t.dist}m</p></div>;
+          })()}
+          <div className="flex items-end justify-between">
+            <div className="pointer-events-auto hud-interactive"><Joystick onChange={(x, y) => questRef.current?.setMoveInput(x, y)} /></div>
+            <p className="text-[10px] text-gray-400 text-right">Left: move • drag to turn • tap to walk</p>
+          </div>
+        </div>
+      )}
+
+      {screen === 'garage' && (() => {
+        const c = applyUpgrades(resolveConfig({}), owned), N = NIGHTS[night];
+        return (
+          <div className="relative z-10 h-full flex flex-col items-center justify-between px-6 py-12 g-bg max-w-md mx-auto">
+            <div className="text-center space-y-2 mt-6"><p className="text-xs font-bold text-[#ff007f] tracking-widest">CART READY</p><h2 className="text-2xl font-black">{N.title.split(': ')[1]}</h2></div>
+            <div className="w-full p-5 rounded-2xl bg-[#110622] border border-[#00f3ff]/30 space-y-2">
+              <p className="text-[11px] text-gray-400 uppercase font-bold">Signs noticed</p><p className="text-sm"><b className="text-[#00f3ff]">{owned.filter((id) => /^sign-\d$/.test(id)).length}</b> of 4{owned.some((id) => id.startsWith('sign-bonus')) ? ' • the Third X found' : ''} • Ego feels stronger</p>
+              <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Cart parts</p><p className="text-sm">{c.cartParts.join(' • ') || 'none yet'}</p>
+              <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Abilities</p>
+              {c.abilities.length ? c.abilities.map((id) => <p key={id} className="text-sm"><b className="text-[#00f3ff]">{ABILITIES[id].label}</b> — {ABILITIES[id].desc}</p>) : <p className="text-sm text-gray-400">none yet</p>}
+            </div>
+            <button onClick={rideNight} className="w-full max-w-xs py-4 rounded-2xl g-next text-black font-black tracking-widest">RIDE THE RAIL</button>
+          </div>);
+      })()}
+
+      {screen === 'upgrade' && offer && (
+        <div className="relative z-10 h-full flex flex-col items-center justify-between px-6 py-12 g-bg max-w-md mx-auto">
+          <div className="text-center mt-6 space-y-2"><p className="text-xs font-bold text-[#ff007f] tracking-widest">THE CART CAN TAKE ONE MORE PART</p><h2 className="text-2xl font-black">CHOOSE AN UPGRADE</h2></div>
+          <div className="w-full space-y-3">{offer.map((id) => <button key={id} onClick={() => pickUpgrade(id)} className="w-full p-4 rounded-2xl bg-[#110622] border border-[#ff007f]/40 text-left active:scale-95"><p className="font-black">{UPGRADES[id].name}</p><p className="text-xs text-gray-400 mt-1">{UPGRADES[id].desc}</p></button>)}</div>
+          <div />
+        </div>
+      )}
+
+      {screen === 'results' && result && (
+        <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 py-12 bg-[#05020a] max-w-md mx-auto">
+          <div className="text-center space-y-2 mt-6">
+            {result.won ? <Award className="w-12 h-12 text-[#00f3ff] mx-auto" /> : <Skull className="w-12 h-12 text-[#ff0055] mx-auto" />}
+            <p className="text-xs font-bold text-[#ff007f] tracking-widest uppercase">{result.won ? `MIRROR ${level} CONQUERED` : 'SYSTEMS FAILED'}</p>
+            <h2 className="text-3xl font-black">{cfg.name}</h2>
+          </div>
+          <div className="w-full p-6 rounded-2xl bg-[#110622] border border-[#00f3ff]/30 space-y-4">
+            {[['Final Run Score', result.score.toLocaleString(), 'text-[#00f3ff]'], ['Nightmares Shattered', result.kills, 'text-white'], ['Weapon Accuracy', acc + '%', 'text-[#ff007f]']].map(([l, v, c]) => (
+              <div key={l} className="flex justify-between items-center border-b border-white/10 pb-3 last:border-0 last:pb-0"><span className="text-sm text-gray-400">{l}</span><span className={`text-xl font-mono font-black ${c}`}>{v}</span></div>
+            ))}
+          </div>
+          <div className="w-full space-y-3">
+            {mode === 'story' ? (<>
+              {result.won && night < 3 && <button onClick={() => { setOffer(NIGHTS[night].offer); setScreen('upgrade'); }} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest">UPGRADE THE CART</button>}
+              {result.won && night === 3 && <button onClick={() => goCards([{ cutscene: ENDING.cutscene, beats: ENDING.beats }], 'landing')} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest">WAKE UP</button>}
+              {!result.won && <button onClick={() => { setRunId((n) => n + 1); setScreen('gameplay'); }} className="w-full py-4 rounded-2xl g-btn text-white font-black tracking-widest">TRY THE RIDE AGAIN</button>}
+              <button onClick={() => { setMode('free'); setScreen('landing'); }} className="w-full py-4 rounded-2xl bg-[#180a2e] border border-[#ff007f]/40 font-bold tracking-widest">SAVE &amp; RETURN TO MENU</button>
+            </>) : (<>
+            {result.won && level < 4 && <button onClick={() => startLevel(level + 1)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest">NEXT MIRROR (WEAPON TIER {level + 1})</button>}
+            {!result.won && <button onClick={() => startLevel(level)} className="w-full py-4 rounded-2xl g-btn text-white font-black tracking-widest">RETRY MIRROR {level}</button>}
+            <button onClick={() => setScreen('hallway')} className="w-full py-4 rounded-2xl bg-[#180a2e] border border-[#ff007f]/40 font-bold tracking-widest">RETURN TO 3D MIRROR HALLWAY</button>
+            </>)}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

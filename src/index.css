@@ -1,0 +1,10 @@
+@import "tailwindcss";
+html,body,#root{height:100%;margin:0;background:#040208;overflow:hidden;overscroll-behavior:none;touch-action:none;color-scheme:dark}
+.g-title{background:linear-gradient(90deg,#ff007f,#00f3ff,#b700ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.g-btn{background:linear-gradient(90deg,#ff007f,#b700ff)}
+.g-bar{background:linear-gradient(90deg,#ff007f,#00f3ff)}
+.g-boss{background:linear-gradient(90deg,#ff0055,#ffaa00)}
+.g-emp{background:linear-gradient(90deg,#00f3ff,#ff007f)}
+.g-next{background:linear-gradient(90deg,#00f3ff,#0099ff)}
+.g-knob{background:linear-gradient(135deg,#ff007f,#00f3ff)}
+.g-bg{background:linear-gradient(#26083d,#070210 55%,#020105)}

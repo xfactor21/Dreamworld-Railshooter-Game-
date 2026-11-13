@@ -1,0 +1,133 @@
+import * as THREE from 'three';
+import { TextureFactory } from './textures.js';
+import { SpatialAudioEngine } from './audio.js';
+
+// Walkable 3D mirror hub: pick a world by walking (or tapping) into a mirror.
+/** Walkable 3D mirror hallway level picker. levels = {id:{name,primaryColor,secondaryColor,primaryHex,secondaryHex}}; calls cb.onEnter(id). */
+export class MirrorHub {
+  constructor(container, levels, settings, cb = {}) {
+    this.levels = levels; this.settings = settings; this.cb = cb;
+    this.audio = new SpatialAudioEngine(); this.audio.init(); this.audio.isMuted = !!settings.muted;
+    this.clock = new THREE.Clock();
+    const sc = (this.scene = new THREE.Scene());
+    sc.background = new THREE.Color(0x05020a); sc.fog = new THREE.FogExp2(0x05020a, 0.025);
+    this.camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.1, 700);
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setSize(innerWidth, innerHeight); this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    container.innerHTML = ''; container.appendChild(this.renderer.domElement);
+    this._onResize = () => { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); this.renderer.setSize(innerWidth, innerHeight); };
+    addEventListener('resize', this._onResize);
+
+    sc.add(new THREE.AmbientLight(0xffffff, 2.4));
+    this.light = new THREE.PointLight(0xff007f, 6, 65, 0); sc.add(this.light);
+    const rim = new THREE.DirectionalLight(0x00f3ff, 3.5); rim.position.set(15, 35, 20); sc.add(rim);
+
+    const n = Object.keys(levels).length; this.zMin = -4 - (n - 1) * 9 - 4;
+    const hallLen = 14 - (this.zMin - 10), zMid = (14 + (this.zMin - 10)) / 2;
+    const ft = TextureFactory.createMarbleChecker('#0b0317', '#1f0933', '#ff007f'); ft.repeat.set(4, hallLen / 4);
+    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(18, hallLen), new THREE.MeshStandardMaterial({ map: ft, bumpMap: ft, bumpScale: 0.05, roughness: 0.15, metalness: 0.75 }));
+    this.floor.rotation.x = -Math.PI / 2; this.floor.position.z = zMid; sc.add(this.floor);
+    const ct = TextureFactory.createTechGrid('#040108', '#00f3ff', '#ff007f'); ct.repeat.set(4, hallLen / 4);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(18, hallLen), new THREE.MeshBasicMaterial({ map: ct }));
+    ceil.rotation.x = Math.PI / 2; ceil.position.set(0, 9.5, zMid); sc.add(ceil);
+
+    for (let z = 10; z >= this.zMin - 10; z -= 5) {
+      const col = z % 10 === 0 ? 0xff007f : 0x00f3ff;
+      const m = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.85, metalness: 0.8 });
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.4, 9.5, 0.4), m); l.position.set(-8.4, 4.75, z);
+      const r = new THREE.Mesh(new THREE.BoxGeometry(0.4, 9.5, 0.4), m); r.position.set(8.4, 4.75, z);
+      const t = new THREE.Mesh(new THREE.BoxGeometry(17.2, 0.35, 0.4), m); t.position.set(0, 9.3, z);
+      sc.add(l, r, t);
+    }
+
+    const specs = Object.keys(levels).map((id, i) => [+id, i % 2 ? 5.4 : -5.4, -4 - i * 9, i % 2 ? -1 : 1]);
+    this.portals = specs.map(([id, x, z, side]) => {
+      const cfg = levels[id], g = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.2, 16, 48), new THREE.MeshStandardMaterial({ color: cfg.primaryColor, emissive: cfg.primaryColor, emissiveIntensity: 0.9, metalness: 0.9, roughness: 0.1 }));
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.08, 12, 36), new THREE.MeshBasicMaterial({ color: cfg.secondaryColor, wireframe: true }));
+      const glass = new THREE.Mesh(new THREE.CircleGeometry(2.25, 48), new THREE.MeshBasicMaterial({ map: TextureFactory.createVortexPortal(cfg.primaryHex, cfg.secondaryHex), side: THREE.DoubleSide }));
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, 0.5, 24), new THREE.MeshStandardMaterial({ color: 0x18092c, metalness: 0.85, roughness: 0.2 }));
+      ped.position.y = -2.45;
+      g.add(ring, halo, glass, ped); g.position.set(x, 3.3, z); g.rotation.y = side * Math.PI / 5; sc.add(g);
+      return { g, glass, halo, id, cfg };
+    });
+
+    this.pos = new THREE.Vector3(0, 2.3, 9);
+    this.yaw = this.tYaw = 0; this.pitch = this.tPitch = 0;
+    this.move = { x: 0, y: 0 }; this.keys = {}; this.walkTarget = null; this.sucked = null; this.bob = 0; this.done = false; this.lastPrompt = '';
+    this._bind(); this._loop();
+  }
+  setMoveInput(x, y) { this.move.x = x; this.move.y = y; }
+  _prompt(t) { if (t !== this.lastPrompt) { this.lastPrompt = t; this.cb.onPrompt && this.cb.onPrompt(t); } }
+  _bind() {
+    const ray = new THREE.Raycaster(); let drag = false, down = { x: 0, y: 0 }, last = { x: 0, y: 0 };
+    this._down = (e) => { if (e.target.closest && e.target.closest('.hud-interactive')) return; drag = true; down = { x: e.clientX, y: e.clientY }; last = { ...down }; };
+    this._move = (e) => {
+      if (!drag) return;
+      const s = this.settings, K = 0.0032 * s.sensitivity;
+      this.tYaw += (e.clientX - last.x) * K * (s.invertX ? 1 : -1);
+      this.tPitch += (e.clientY - last.y) * K * (s.invertY ? -1 : 1);
+      last = { x: e.clientX, y: e.clientY };
+    };
+    this._up = (e) => {
+      if (!drag) return; drag = false;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 14) return;
+      ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), this.camera);
+      let h = ray.intersectObjects(this.portals.map((p) => p.g), true);
+      if (!h.length) h = ray.intersectObject(this.floor);
+      if (h.length) { this.walkTarget = h[0].point.clone(); this.walkTarget.y = this.pos.y; }
+    };
+    this._kd = (e) => { this.keys[e.key.toLowerCase()] = true; };
+    this._ku = (e) => { this.keys[e.key.toLowerCase()] = false; };
+    addEventListener('pointerdown', this._down); addEventListener('pointermove', this._move); addEventListener('pointerup', this._up);
+    addEventListener('keydown', this._kd); addEventListener('keyup', this._ku);
+  }
+  _loop() {
+    const tick = () => {
+      this.animId = requestAnimationFrame(tick);
+      const dt = Math.min(this.clock.getDelta(), 0.05), cam = this.camera, k = this.keys;
+      this.portals.forEach((p, i) => { p.glass.rotation.z -= (2.4 + i * 0.36) * dt; p.halo.rotation.z += 1.5 * dt; });
+      if (!this.sucked) {
+        const sm = 1 - Math.exp(-16 * dt);
+        this.tPitch = Math.max(-0.55, Math.min(0.55, this.tPitch));
+        this.yaw += (this.tYaw - this.yaw) * sm; this.pitch += (this.tPitch - this.pitch) * sm;
+        let f = this.move.y, s = this.move.x;
+        if (k.w || k.arrowup) f = 1; if (k.s || k.arrowdown) f = -1; if (k.a || k.arrowleft) s = -1; if (k.d || k.arrowright) s = 1;
+        const moving = Math.abs(f) > 0.05 || Math.abs(s) > 0.05; if (moving) this.walkTarget = null;
+        const fwd = new THREE.Vector3(Math.sin(this.yaw), 0, -Math.cos(this.yaw)), right = new THREE.Vector3(Math.cos(this.yaw), 0, Math.sin(this.yaw));
+        if (this.walkTarget) {
+          const d = this.walkTarget.clone().sub(this.pos); d.y = 0;
+          if (d.length() > 0.4) { this.pos.addScaledVector(d.normalize(), 9.6 * dt); this.bob += 10.8 * dt; } else this.walkTarget = null;
+        } else {
+          this.pos.addScaledVector(fwd, f * 10 * dt); this.pos.addScaledVector(right, s * 7.8 * dt);
+          if (moving) this.bob += 12 * dt;
+        }
+        this.pos.x = Math.max(-6.6, Math.min(6.6, this.pos.x)); this.pos.z = Math.max(this.zMin, Math.min(11, this.pos.z));
+        let near = null, min = 999;
+        this.portals.forEach((p) => { const d = this.pos.distanceTo(p.g.position); if (d < min) { min = d; near = p; } });
+        if (near && min < 6.2) {
+          const pull = near.g.position.clone().sub(this.pos); pull.y = 0; this.pos.addScaledVector(pull.normalize(), 2.1 * dt);
+          this._prompt(`STEP CLOSER TO ENTER MIRROR ${near.id}: ${near.cfg.name.toUpperCase()}`);
+        } else this._prompt('USE JOYSTICK OR TAP ANY MIRROR TO WALK UP & BE SUCKED IN');
+        if (near && min < 3.6) { this.sucked = near; this.audio.playPortalWarp(); this._prompt(`VORTEX LOCKED! PULLING xFACTOR INTO ${near.cfg.name.toUpperCase()}!`); }
+        cam.position.set(this.pos.x, this.pos.y + Math.sin(this.bob) * 0.08, this.pos.z);
+        this.light.position.copy(cam.position);
+        cam.lookAt(cam.position.clone().add(new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch))));
+      } else {
+        const t = this.sucked.g.position;
+        cam.position.lerp(t, 1 - Math.exp(-8 * dt)); cam.rotation.z += 10 * dt;
+        cam.fov = Math.max(28, cam.fov - 80 * dt); cam.updateProjectionMatrix();
+        if (!this.done && cam.position.distanceTo(t) < 0.45) { this.done = true; this.cb.onEnter && this.cb.onEnter(this.sucked.id); }
+      }
+      this.renderer.render(this.scene, cam);
+    };
+    tick();
+  }
+  dispose() {
+    cancelAnimationFrame(this.animId);
+    removeEventListener('resize', this._onResize); removeEventListener('pointerdown', this._down); removeEventListener('pointermove', this._move); removeEventListener('pointerup', this._up);
+    removeEventListener('keydown', this._kd); removeEventListener('keyup', this._ku);
+    this.renderer.dispose(); this.renderer.domElement.remove();
+    if (this.audio.ctx) this.audio.ctx.close().catch(() => {});
+  }
+}
