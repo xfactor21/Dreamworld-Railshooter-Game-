@@ -45,11 +45,14 @@ function useMusic(key, muted) {
 }
 
 /** Typed narration cards (or a cutscene video when a segment's cutscene.src is set). Segments play in order; tap to advance. */
-function Cards({ segments, onDone }) {
+function Cards({ segments, onDone, playClip }) {
   const [si, setSi] = useState(0), [i, setI] = useState(0), [n, setN] = useState(0), [fail, setFail] = useState({});
   const seg = segments[si], beats = seg.beats, b = beats[Math.min(i, beats.length - 1)] || { text: '' }, sp = SPEAKERS[b.speaker] || { name: '', color: '#9ca3af' };
   const nextSeg = () => { if (si < segments.length - 1) { setSi(si + 1); setI(0); } else onDone(); };
   useEffect(() => { setN(0); const id = setInterval(() => setN((x) => Math.min(b.text.length, x + 2)), 28); return () => clearInterval(id); }, [si, i]);
+  // S4: speak each card beat through the same voice path as Narrator lines (clip `<cutscene-id>-<beat>`).
+  // Silent until the voice files land (no OMNI_AUDIO_BASE) and never over a cutscene video.
+  useEffect(() => { if (playClip && seg.cutscene && seg.cutscene.id && !(seg.cutscene.src && !fail[si])) playClip(`${seg.cutscene.id}-${i + 1}`); }, [si, i, fail]);
   const tap = () => { if (n < b.text.length) setN(b.text.length); else if (i < beats.length - 1) setI(i + 1); else nextSeg(); };
   if (seg.cutscene && seg.cutscene.src && !fail[si]) return (
     <div className="absolute inset-0 z-40 bg-black"><video src={seg.cutscene.src} autoPlay playsInline onEnded={nextSeg} onError={() => setFail({ ...fail, [si]: true })} className="w-full h-full object-cover" /><button onClick={nextSeg} className="absolute top-4 right-4 px-3 py-2 rounded-xl bg-black/60 border border-white/30 text-xs font-bold">SKIP ▶▶</button></div>);
@@ -73,15 +76,28 @@ export default function App() {
   const [mode, setMode] = useState('free'), [night, setNight] = useState(0), [owned, setOwned] = useState([]), ownedRef = useRef([]);
   const [cards, setCards] = useState(null), [qstate, setQstate] = useState(null), [offer, setOffer] = useState(null), questRef = useRef(null);
   const [save, setSave] = useState(() => { try { return JSON.parse(localStorage.getItem('xf-dreamworld-save')); } catch (e) { return null; } });
-  const persist = (n, o) => { const s = { night: n, owned: o }; setSave(s); try { localStorage.setItem('xf-dreamworld-save', JSON.stringify(s)); } catch (e) { /* ignore */ } };
+  // Save shape: { night, owned, pendingOffer?, completed? } — night = the next night to play.
+  const persist = (n, o, extra = {}) => { const s = { night: n, owned: o, ...extra }; setSave(s); try { localStorage.setItem('xf-dreamworld-save', JSON.stringify(s)); } catch (e) { /* ignore */ } };
   const setOwnedBoth = (o) => { ownedRef.current = o; setOwned(o); };
+  // Single voice-playback path for Narrator lines AND cutscene cards (S3/S4): muted or voice-off = silent.
+  // No audio files in the repo yet, so this stays silent until OMNI_AUDIO_BASE is set; a missing file never crashes.
+  const playClip = (clip) => {
+    const base = window.OMNI_AUDIO_BASE;
+    if (!base || !clip || settingsRef.current.muted || settingsRef.current.voice === false) return;
+    try { new Audio(base + clip + '.mp3').play().catch(() => {}); } catch (e) { /* no clip */ }
+  };
   const showLine = (l) => {
     clearTimeout(lineTimer.current); setLine(l);
-    if (l) { lineTimer.current = setTimeout(() => setLine(null), (l.hold || 3) * 1000 + 800); const base = window.OMNI_AUDIO_BASE; if (base && settingsRef.current.voice !== false) { try { new Audio(base + l.clip + '.mp3').play().catch(() => {}); } catch (e) { /* no clip */ } } }
+    if (l) { lineTimer.current = setTimeout(() => setLine(null), (l.hold || 3) * 1000 + 800); if (l.clip) playClip(l.clip); }
   };
   const goCards = (segments, next) => { setCards({ segments, next }); setScreen('cards'); };
-  const segDay = (n) => ({ cutscene: NIGHTS[n].day.cutscene, beats: NIGHTS[n].day.beats }), segIntro = (n) => ({ cutscene: NIGHTS[n].cutscene, beats: NIGHTS[n].intro }), segOutro = (n) => (NIGHTS[n].outro.length ? [{ cutscene: {}, beats: NIGHTS[n].outro }] : []);
+  const segDay = (n) => ({ cutscene: NIGHTS[n].day.cutscene, beats: NIGHTS[n].day.beats }), segIntro = (n) => ({ cutscene: NIGHTS[n].cutscene, beats: NIGHTS[n].intro }), segOutro = (n) => (NIGHTS[n].outro.length ? [{ cutscene: { id: `n${n + 1}-outro` }, beats: NIGHTS[n].outro }] : []); // S4: outros get a clip id too (n1-outro-1, …)
   const beginStory = (resume) => {
+    if (resume && resume.completed) { beginStory(null); return; } // story finished: PLAY AGAIN starts fresh
+    if (resume && resume.pendingOffer) { // won a night, quit before picking the upgrade: offer it first, then continue
+      setMode('story'); setNight(resume.night - 1); setOwnedBoth(resume.owned); setLine(null);
+      setOffer(resume.pendingOffer); setScreen('upgrade'); return;
+    }
     const n = resume ? resume.night : 0, first = !resume, o = resume ? resume.owned : ['sign-1'];
     setMode('story'); setNight(n); setOwnedBoth(o); setLine(null);
     goCards(first ? [segDay(0), { cutscene: PROLOGUE.cutscene, beats: PROLOGUE.beats }, segIntro(0)] : [segIntro(n)], 'quest');
@@ -89,14 +105,21 @@ export default function App() {
   const rideNight = () => { setLine(null); setLevel(NIGHTS[night].world); setRunId((n) => n + 1); setScreen('gameplay'); };
   const pickUpgrade = (id) => { const nn = night + 1, o = [...ownedRef.current, id, `sign-${nn + 1}`]; setOwnedBoth(o); setNight(nn); persist(nn, o); goCards([...segOutro(night), segDay(nn), segIntro(nn)], 'quest'); };
   const [prompt, setPrompt] = useState(HUB_PROMPT);
-  const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true });
+  const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, voice: true, allowSkip: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true });
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   useMusic(screen === 'quest' ? `quest${night + 1}` : screen === 'gameplay' ? `world${level}` : screen === 'hallway' ? 'hub' : 'theme', settings.muted); // engine + hub read this live, so sliders apply instantly
   const mountRef = useRef(null), engineRef = useRef(null), hallRef = useRef(null), reticleRef = useRef(null);
 
   const startLevel = (id) => { setLine(null); setLevel(id); setRunId((n) => n + 1); setScreen('gameplay'); };
-  const finish = (s, won) => { setResult({ ...s, won }); setScreen('results'); };
+  // S2: the effective progress at the results screen — a win advances the save (offer pending / story done), a loss keeps the current night.
+  const persistResult = (won) => {
+    if (won && night < 3) persist(night + 1, ownedRef.current, { pendingOffer: NIGHTS[night].offer });
+    else if (won) persist(4, ownedRef.current, { completed: true });
+    else persist(night, ownedRef.current);
+  };
+  // Record the win the moment the ride ends, so quitting here never replays a won night.
+  const finish = (s, won) => { if (mode === 'story' && won) persistResult(true); setResult({ ...s, won }); setScreen('results'); };
 
   useEffect(() => {
     if ((screen !== 'hallway' && screen !== 'gameplay' && screen !== 'quest') || !mountRef.current) return;
@@ -109,7 +132,13 @@ export default function App() {
     }
     if (screen === 'quest') {
       const N = NIGHTS[night], parts = applyUpgrades(resolveConfig({}), ownedRef.current).cartParts;
-      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, settings: settingsRef.current }, { onState: setQstate, onDialogue: showLine, onComplete: () => { persist(night, ownedRef.current); setScreen('garage'); } });
+      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, settings: settingsRef.current }, { onState: setQstate, onDialogue: showLine, onComplete: () => {
+        // S1: grant the quest's required unlocks here, not only per-objective. A normal completion
+        // already got them (Set dedupe = no-op); a SKIP gets them too, so the cart is never invisible.
+        const missing = N.quest.objectives.filter((o) => !o.optional && o.unlocks && !ownedRef.current.includes(o.unlocks)).map((o) => o.unlocks);
+        if (missing.length) setOwnedBoth([...ownedRef.current, ...missing]);
+        persist(night, ownedRef.current); setScreen('garage');
+      } });
       qs.on('objective', ({ id }) => { const o = N.quest.objectives.find((x) => x.id === id); if (o && o.unlocks) { const next = [...new Set([...ownedRef.current, o.unlocks])]; setOwnedBoth(next); qs.setCartParts(applyUpgrades(resolveConfig({}), next).cartParts); } });
       questRef.current = qs; window.__xf = { ...(window.__xf || {}), quest: () => qs };
       return () => { qs.dispose(); questRef.current = null; };
@@ -156,7 +185,9 @@ export default function App() {
           </div>
           <div className="w-full max-w-xs space-y-4">
             <button onClick={() => beginStory(null)} className="w-full py-4 rounded-2xl g-btn text-white font-black tracking-widest shadow-[0_0_30px_rgba(255,0,127,0.55)] active:scale-95 flex items-center justify-center gap-3"><Play className="w-5 h-5 fill-current" /><span>BEGIN THE NIGHT</span></button>
-            {save && <button onClick={() => beginStory(save)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">CONTINUE • NIGHT {save.night + 1}</button>}
+            {save && (save.completed
+              ? <button onClick={() => beginStory(null)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">STORY COMPLETE • PLAY AGAIN</button>
+              : <button onClick={() => beginStory(save)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">CONTINUE • NIGHT {save.night + 1}</button>)}
             <button onClick={() => { setMode('free'); setScreen('hallway'); }} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#ff007f]/40 text-white font-bold tracking-widest active:scale-95">ENTER MIRROR HALLWAY (FREE PLAY)</button>
             <button onClick={() => setScreen('settings')} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>ENGINE SETTINGS</span></button>
           </div>
@@ -176,7 +207,7 @@ export default function App() {
                   <button key={id} onClick={() => setSettings({ ...settings, controlMode: id })} className={`p-3 rounded-xl border text-left ${(settings.controlMode || 'cinematic') === id ? 'border-[#00f3ff] bg-[#00f3ff]/10' : 'border-white/15 bg-[#130724]'}`}><p className="text-xs font-black">{label}</p><p className="text-[10px] text-gray-400 mt-1">{sub}</p></button>
                 ))}
               </div>
-              {[['autoFire', 'Auto-fire when aiming at a target'], ['warnings', 'Incoming-shot warning arrows'], ['compass', 'Enemy compass arrow (easier mode)'], ['questArrow', 'Quest direction arrow'], ['invertX', 'Manual mode: drag right = look right'], ['invertY', 'Manual mode: drag down = look down'], ['muted', 'Mute audio']].map(([key, label]) => (
+              {[['autoFire', 'Auto-fire when aiming at a target'], ['warnings', 'Incoming-shot warning arrows'], ['compass', 'Enemy compass arrow (easier mode)'], ['questArrow', 'Quest direction arrow'], ['invertX', 'Manual mode: drag right = look right'], ['invertY', 'Manual mode: drag down = look down'], ['muted', 'Mute audio'], ['voice', 'Voice narration (spoken lines)'], ['allowSkip', 'Allow quest skip']].map(([key, label]) => (
                 <label key={key} className="flex items-center justify-between cursor-pointer"><span className="text-sm text-gray-200">{label}</span><input type="checkbox" checked={settings[key]} onChange={(e) => setSettings({ ...settings, [key]: e.target.checked })} className="w-5 h-5 accent-[#ff007f]" /></label>
               ))}
               <div className="space-y-2 pt-2">
@@ -219,7 +250,7 @@ export default function App() {
               </div>
               <div className="flex items-center gap-2 pointer-events-auto hud-interactive">
                 <div className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/30 text-right"><p className="text-[9px] text-gray-400 font-bold">INTEGRITY</p><p className="text-xs font-mono font-black">{Math.round((hud.health / (hud.maxHealth || 100)) * 100)}%</p></div>
-                <button onClick={cycleMode} className="px-3 py-2 rounded-xl bg-[#160829]/90 border border-[#00f3ff]/50 text-[#00f3ff] text-[10px] font-black flex items-center gap-1"><Compass className="w-3.5 h-3.5" /><span>{hud.mode}</span></button>
+                {mode === 'free' && <button onClick={cycleMode} className="px-3 py-2 rounded-xl bg-[#160829]/90 border border-[#00f3ff]/50 text-[#00f3ff] text-[10px] font-black flex items-center gap-1"><Compass className="w-3.5 h-3.5" /><span>{hud.mode}</span></button>}
                 <button onClick={() => setScreen('hallway')} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">HUB</button>
               </div>
             </div>
@@ -276,7 +307,7 @@ export default function App() {
         </div>
       )}
 
-      {screen === 'cards' && cards && <Cards key={cards.next + cards.segments[0].beats[0].text} segments={cards.segments} onDone={() => { if (cards.next === 'landing') setMode('free'); setScreen(cards.next); }} />}
+      {screen === 'cards' && cards && <Cards key={cards.next + cards.segments[0].beats[0].text} segments={cards.segments} playClip={playClip} onDone={() => { if (cards.next === 'landing') setMode('free'); setScreen(cards.next); }} />}
 
       {screen === 'quest' && (
         <div className="absolute inset-0 z-10 flex flex-col justify-between p-4 pointer-events-none">
@@ -285,7 +316,7 @@ export default function App() {
               <p className="text-[10px] font-black tracking-widest text-[#ff007f] uppercase">{NIGHTS[night].title}</p>
               {qstate && qstate.objectives.map((o) => <p key={o.id} className={`text-xs ${o.done ? 'line-through text-gray-500' : o.locked ? 'text-gray-500' : 'text-white'}`}>{o.done ? '✓' : o.locked ? '🔒' : '▸'} {o.label}{o.count > 1 && !o.done ? ` (${o.progress}/${o.count})` : ''}</p>)}
             </div>
-            <button onClick={() => questRef.current?.skip()} className="pointer-events-auto hud-interactive px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>
+            {settings.allowSkip && <button onClick={() => questRef.current?.skip()} className="pointer-events-auto hud-interactive px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>}
           </div>
           {settings.questArrow !== false && qstate && qstate.target && !qstate.complete && (() => {
             const t = qstate.target, ahead = Math.abs(t.dyaw) < 0.5, a = ahead ? -Math.PI / 2 : -t.dyaw > 0 ? 0 : Math.PI;
@@ -338,7 +369,7 @@ export default function App() {
               {result.won && night < 3 && <button onClick={() => { setOffer(NIGHTS[night].offer); setScreen('upgrade'); }} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest">UPGRADE THE CART</button>}
               {result.won && night === 3 && <button onClick={() => goCards([{ cutscene: ENDING.cutscene, beats: ENDING.beats }], 'landing')} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest">WAKE UP</button>}
               {!result.won && <button onClick={() => { setRunId((n) => n + 1); setScreen('gameplay'); }} className="w-full py-4 rounded-2xl g-btn text-white font-black tracking-widest">TRY THE RIDE AGAIN</button>}
-              <button onClick={() => { setMode('free'); setScreen('landing'); }} className="w-full py-4 rounded-2xl bg-[#180a2e] border border-[#ff007f]/40 font-bold tracking-widest">SAVE &amp; RETURN TO MENU</button>
+              <button onClick={() => { if (mode === 'story' && result) persistResult(result.won); setMode('free'); setScreen('landing'); }} className="w-full py-4 rounded-2xl bg-[#180a2e] border border-[#ff007f]/40 font-bold tracking-widest">SAVE &amp; RETURN TO MENU</button>
             </>) : (<>
             {result.won && level < 4 && <button onClick={() => startLevel(level + 1)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest">NEXT MIRROR (WEAPON TIER {level + 1})</button>}
             {!result.won && <button onClick={() => startLevel(level)} className="w-full py-4 rounded-2xl g-btn text-white font-black tracking-widest">RETRY MIRROR {level}</button>}
