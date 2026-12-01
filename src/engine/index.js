@@ -20,3 +20,4 @@ export { UPGRADES, registerUpgrade, applyUpgrades } from './upgrades.js';
 export { buildCartParts } from './cart.js';
 export { QuestState, mulberry32, placeAround } from './quest.js';
 export { QuestScene, defaultAvatar } from './explore.js';
+export { loadXFactorGltf, buildXFactorRig } from './xfactorAvatar.js';

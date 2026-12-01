@@ -14,16 +14,16 @@ const tx = {}; const card = () => (tx.card ||= TextureFactory.createPlayingCard(
 const spike = (g, dir, len, m) => { const s = M(new K(0.28, len, 6), m); s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); s.position.copy(dir).multiplyScalar(1.8 + len / 2); g.add(s); };
 
 export const ENEMY_DEFS = {
-  1: { // Alice's Fractured Nightmare
+  1: { // Burrow Floor
     grunts: [
       { name: 'CARD KNIGHT', kind: 'shooter', face: true, build: (P, Q) => G(M(new B(1.9, 2.9, 0.28), new THREE.MeshStandardMaterial({ map: card(), roughness: 0.3 })), M(S(0.65), mat(Q, 0.6), [0, 2.1, 0]), M(new C(0.06, 0.06, 4.4), dark(0xcccccc), [1.5, 0.2, 0.2]), M(new K(0.3, 0.9, 8), mat(P, 0.9), [1.5, 2.6, 0.2])) },
       { name: 'MAD TEAPOT', kind: 'diver', build: (P, Q) => G(M(S(1.3), mat(P, 0.5)), M(new C(0.2, 0.45, 1.5), mat(Q, 0.6), [1.5, 0.4, 0], [0, 0, -0.9]), M(new T(0.65, 0.14, 8, 16), mat(Q, 0.6), [-1.4, 0.1, 0]), M(new K(0.4, 0.6, 10), mat(0xffffff, 0.8), [0, 1.5, 0])) },
       { name: 'GRIN WATCHER', kind: 'sniper', face: true, build: (P, Q) => G(M(new T(1.8, 0.28, 8, 24, Math.PI), mat(Q, 0.9), [0, -0.3, 0], [0, 0, Math.PI]), M(S(0.38), mat(0xffffff, 1), [-0.8, 0.9, 0]), M(S(0.38), mat(0xffffff, 1), [0.8, 0.9, 0]), M(new B(0.3, 0.3, 2.8), dark(), [0, 0.3, 1.4])) },
       { name: 'ROOK GUARD', kind: 'tank', build: (P, Q) => { const g = G(M(new C(1.5, 1.8, 3.2, 10), dark(0x2a0b3f)), M(new C(1.8, 1.8, 0.4, 10), mat(P, 0.7), [0, 1.7, 0])); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; g.add(M(new B(0.6, 0.8, 0.6), mat(Q, 0.6), [Math.cos(a) * 1.3, 2.2, Math.sin(a) * 1.3])); } return g; } },
     ],
-    boss: { name: "QUEEN'S AUTOMATON", build: (P, Q) => { const g = G(M(new K(3.2, 5.2, 16), mat(P, 0.35), [0, -1.2, 0]), M(S(1.3), dark(0x2a0b3f), [0, 2.2, 0]), M(new T(1.2, 0.18, 8, 20), mat(Q, 0.9), [0, 3.6, 0], [Math.PI / 2, 0, 0]), M(new B(0.7, 3, 0.7), dark(), [-2.2, 1.2, 0]), M(new B(0.7, 3, 0.7), dark(), [2.2, 1.2, 0])); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; g.add(M(new K(0.3, 0.9, 6), mat(Q, 1), [Math.cos(a) * 1.2, 4.1, Math.sin(a) * 1.2])); } return g; } },
+    boss: { name: "OBSIDIAN AUTOMATON", build: (P, Q) => { const g = G(M(new K(3.2, 5.2, 16), mat(P, 0.35), [0, -1.2, 0]), M(S(1.3), dark(0x2a0b3f), [0, 2.2, 0]), M(new T(1.2, 0.18, 8, 20), mat(Q, 0.9), [0, 3.6, 0], [Math.PI / 2, 0, 0]), M(new B(0.7, 3, 0.7), dark(), [-2.2, 1.2, 0]), M(new B(0.7, 3, 0.7), dark(), [2.2, 1.2, 0])); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; g.add(M(new K(0.3, 0.9, 6), mat(Q, 1), [Math.cos(a) * 1.2, 4.1, Math.sin(a) * 1.2])); } return g; } },
   },
-  2: { // Neon Void Abyss
+  2: { // Neon Void
     grunts: [
       { name: 'SCOUT DRONE', kind: 'shooter', build: (P, Q) => G(M(new C(1.7, 1.7, 0.35, 18), dark(0x061a2a)), M(S(0.7), mat(Q, 1), [0, 0.35, 0]), M(new B(1.2, 0.12, 0.5), mat(P, 0.8), [-2, 0, 0]), M(new B(1.2, 0.12, 0.5), mat(P, 0.8), [2, 0, 0])) },
       { name: 'VOID DART', kind: 'diver', face: true, build: (P, Q) => { const g = G(M(new K(0.9, 3.4, 8), mat(P, 0.7), [0, 0, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; g.add(M(new B(0.12, 1.2, 0.9), mat(Q, 0.9), [Math.cos(a) * 0.8, Math.sin(a) * 0.8, -1.2], [0, 0, a])); } return g; } },
@@ -32,7 +32,7 @@ export const ENEMY_DEFS = {
     ],
     boss: { name: 'CYBER-LEVIATHAN', build: (P, Q) => { const g = G(); for (let i = 0; i < 7; i++) g.add(M(S(2.1 - i * 0.22), mat(i % 2 ? Q : P, 0.5), [Math.sin(i * 0.9) * 2.4, 3.2 - i * 1.25, -i * 0.5])); g.add(M(new K(1.6, 3.2, 8), mat(P, 0.8), [0, 4.6, 1.2], [0.5, 0, 0]), M(S(0.4), mat(0xffffff, 1.4), [-0.9, 3.6, 1.6]), M(S(0.4), mat(0xffffff, 1.4), [0.9, 3.6, 1.6])); return g; } },
   },
-  3: { // Clockwork Phantom Tower
+  3: { // Clockwork Tower
     grunts: [
       { name: 'COG SPRITE', kind: 'shooter', face: true, build: (P, Q) => { const g = G(M(new T(1.5, 0.35, 8, 20), mat(P, 0.5)), M(S(0.6), mat(Q, 0.9))); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; g.add(M(new B(0.5, 0.7, 0.4), mat(P, 0.5), [Math.cos(a) * 1.95, Math.sin(a) * 1.95, 0], [0, 0, a])); } return g; } },
       { name: 'TICK BOMB', kind: 'diver', build: (P, Q) => G(M(S(1.4), dark(0x3a2406)), M(new C(0.12, 0.12, 0.9), mat(0xcccccc, 0.3), [0, 1.6, 0]), M(S(0.28), mat(Q, 1.4), [0, 2.2, 0]), M(new T(1.4, 0.1, 8, 24), mat(P, 0.8), [0, 0, 0], [Math.PI / 2, 0, 0])) },
@@ -41,7 +41,7 @@ export const ENEMY_DEFS = {
     ],
     boss: { name: 'CHRONOS TITAN', face: true, build: (P, Q) => { const g = G(M(new C(3.8, 3.8, 0.7, 32), dark(0x3a2406), [0, 0, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; g.add(M(new B(0.28, i % 3 === 0 ? 0.9 : 0.5, 0.25), mat(P, 1), [Math.sin(a) * 3.1, Math.cos(a) * 3.1, 0.4], [0, 0, -a])); } g.add(M(new B(0.3, 2.4, 0.2), mat(Q, 0.9), [0, 1.2, 0.5]), M(new B(0.3, 1.7, 0.2), mat(P, 0.9), [1.0, 0, 0.5], [0, 0, -1.57]), M(new C(0.08, 0.08, 4.5), dark(0x6b4a10), [0, -5.8, 0]), M(S(1.2), mat(Q, 0.9), [0, -8.2, 0])); return g; } },
   },
-  4: { // Singularity Core Monolith
+  4: { // Monolith
     grunts: [
       { name: 'SHARD', kind: 'shooter', build: (P, Q) => G(M(new THREE.TetrahedronGeometry(1.9), mat(P, 0.6)), M(new THREE.OctahedronGeometry(0.9), mat(Q, 1.2))) },
       { name: 'WRAITH', kind: 'diver', build: (P, Q) => G(M(new K(1.2, 3, 8), mat(P, 0.5), [0, 0, 0], [Math.PI, 0, 0]), M(S(0.55), mat(Q, 1.2), [0, 0.8, 0]), M(new K(0.3, 1.8, 6), mat(P, 0.6), [0.7, 2, 0]), M(new K(0.3, 1.8, 6), mat(P, 0.6), [-0.7, 2, 0]), M(new K(0.3, 2.2, 6), mat(Q, 0.6), [0, 2.3, 0.5])) },
@@ -58,10 +58,10 @@ const W=(id,o)=>({id,difficulty:id,enemies:ENEMY_DEFS[id],story:STORY[id],primar
 export const DREAMWORLD={
   name:'xFactor in Dreamworld',
   worlds:{
-    1:W(1,{name:"Alice's Fractured Nightmare",bossName:"THE QUEEN'S OBSIDIAN AUTOMATON",primaryHex:'#ff007f',secondaryHex:'#00f3ff',fogColor:0x070210,weaponName:'Tier 1: Dual X-Shuriken • single shot',baseSpeed:0.0065,landmarkStyle:'cards'}),
-    2:W(2,{name:'Neon Void Abyss',bossName:'CYBER-LEVIATHAN OVERMIND',primaryHex:'#00f3ff',secondaryHex:'#ff007f',fogColor:0x020814,weaponName:'Tier 2: Twin Plasma X-Cutters • dual spread',baseSpeed:0.0072,landmarkStyle:'towers',track:{kind:'figure8'},tuning:{waveSize:3,enemyCount:33},unlock:[0,0.12,0.28,0.45]}),
-    3:W(3,{name:'Clockwork Phantom Tower',bossName:'CHRONOS PENDULUM TITAN',primaryHex:'#ffaa00',secondaryHex:'#ff0055',fogColor:0x110802,weaponName:'Tier 3: Chrono-Burst X-Glaive • triple + splash',baseSpeed:0.0080,landmarkStyle:'gears',track:{kind:'ascent',rise:70},tuning:{waveSize:5,enemyCount:35},ambushes:[{a:0.35,b:0.45,timeout:16}],bossRules:{shot:'fan5'}}),
-    4:W(4,{name:'Singularity Core Monolith',bossName:'OMEGA TESSERACT SERAPH',primaryHex:'#b700ff',secondaryHex:'#00f3ff',fogColor:0x060012,weaponName:'Tier 4: Omega Hyper-X • triple, piercing, homing',baseSpeed:0.0088,landmarkStyle:'shards',track:{kind:'ascent',rise:120,turns:4},tuning:{waveSize:5,enemyCount:40},ambushes:[{a:0.3,b:0.38,timeout:18},{a:0.6,b:0.68}],bossRules:{hpBase:34,shot:'ring'},rules:{damageScale:1.15}})
+    1:W(1,{name:"Burrow Floor",bossName:"THE OBSIDIAN AUTOMATON",primaryHex:'#ff007f',secondaryHex:'#00f3ff',fogColor:0x070210,weaponName:'Tier 1: Dual X-Shuriken • single shot',baseSpeed:0.0065,landmarkStyle:'cards'}),
+    2:W(2,{name:'Neon Void',bossName:'CYBER-LEVIATHAN OVERMIND',primaryHex:'#00f3ff',secondaryHex:'#ff007f',fogColor:0x020814,weaponName:'Tier 2: Twin Plasma X-Cutters • dual spread',baseSpeed:0.0072,landmarkStyle:'towers',track:{kind:'figure8'},tuning:{waveSize:3,enemyCount:33},unlock:[0,0.12,0.28,0.45]}),
+    3:W(3,{name:'Clockwork Tower',bossName:'CHRONOS PENDULUM TITAN',primaryHex:'#ffaa00',secondaryHex:'#ff0055',fogColor:0x110802,weaponName:'Tier 3: Chrono-Burst X-Glaive • triple + splash',baseSpeed:0.0080,landmarkStyle:'gears',track:{kind:'ascent',rise:70},tuning:{waveSize:5,enemyCount:35},ambushes:[{a:0.35,b:0.45,timeout:16}],bossRules:{shot:'fan5'}}),
+    4:W(4,{name:'Monolith',bossName:'OMEGA TESSERACT SERAPH',primaryHex:'#b700ff',secondaryHex:'#00f3ff',fogColor:0x060012,weaponName:'Tier 4: Omega Hyper-X • triple, piercing, homing',baseSpeed:0.0088,landmarkStyle:'shards',track:{kind:'ascent',rise:120,turns:4},tuning:{waveSize:5,enemyCount:40},ambushes:[{a:0.3,b:0.38,timeout:18},{a:0.6,b:0.68}],bossRules:{hpBase:34,shot:'ring'},rules:{damageScale:1.15}})
   }
 };
 

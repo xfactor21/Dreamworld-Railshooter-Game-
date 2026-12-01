@@ -1,8 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Zap, Sparkles, AlertTriangle, ArrowLeft, Award, Compass, Settings as SettingsIcon, Skull } from 'lucide-react';
-import { Omni3DEngine, MirrorHub, QuestScene, applyUpgrades, resolveConfig, UPGRADES, ABILITIES, VERSION as ENGINE_VERSION } from './engine/index.js';
+import { Omni3DEngine, MirrorHub, QuestScene, buildXFactorRig, applyUpgrades, resolveConfig, UPGRADES, ABILITIES, VERSION as ENGINE_VERSION } from './engine/index.js';
 
 const BUILD = '0.01'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+// Preload the xFactor GLB character at app launch so the quest hub can
+// hot-swap from the stand-in the moment the rig is ready. One-shot promise:
+// it is cleared once a rig is consumed or disposed, because a rig's
+// geometries die with its scene — the next quest visit builds a fresh rig.
+let xfactorRigPromise = null;
+function getXFactorRig() {
+  if (!xfactorRigPromise) xfactorRigPromise = buildXFactorRig({ height: 2.3 }).catch(() => null);
+  return xfactorRigPromise;
+}
+getXFactorRig();
 import { DREAMWORLD, NIGHTS, PROLOGUE, ENDING, SPEAKERS } from './engine/presets/dreamworld.js';
 
 const WORLDS = DREAMWORLD.worlds;
@@ -10,24 +20,36 @@ const MODES = ['RAIL_SPLINE', 'FREE_ROAM_FPS', 'SIX_DOF_FLIGHT'];
 const INIT_HUD = { score: 0, combo: 1, health: 100, empCharge: 100, kills: 0, shotsFired: 0, shotsHit: 0, fps: 60, mode: 'RAIL_SPLINE', progressPct: 0, combatAlert: null, damageFlash: false, bossState: null, hitDir: null, threats: [], hint: null };
 const HUB_PROMPT = 'USE JOYSTICK OR TAP ANY MIRROR TO WALK UP & BE SUCKED IN';
 
+// Bigger, ref-driven joystick: the knob moves by direct DOM style (no React
+// re-render per pointermove, so there is no input lag), a small deadzone kills
+// drift, and a 56px throw gives fine directional control in the 3D hub.
+const STICK_R = 56;
 function Joystick({ onChange }) {
-  const [k, setK] = useState({ x: 0, y: 0 });
+  const knobRef = useRef(null);
+  const baseRef = useRef(null);
   const upd = (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
+    const base = baseRef.current; if (!base) return;
+    const r = base.getBoundingClientRect();
     const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-    const d = Math.min(36, Math.hypot(dx, dy)), a = Math.atan2(dy, dx);
-    const x = Math.cos(a) * d, y = Math.sin(a) * d;
-    setK({ x, y }); onChange(x / 36, -y / 36);
+    const d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    const cl = Math.min(d, STICK_R);
+    const nx = (Math.cos(a) * cl) / STICK_R, ny = (Math.sin(a) * cl) / STICK_R;
+    if (knobRef.current) knobRef.current.style.transform = `translate(${Math.cos(a) * cl}px, ${Math.sin(a) * cl}px)`;
+    // Deadzone 0.12, then a smooth ramp to full deflection at the rim.
+    const m = Math.hypot(nx, ny);
+    if (m < 0.12) { onChange(0, 0); return; }
+    const s = Math.min(1, (m - 0.12) / 0.88) / m;
+    onChange(nx * s, -ny * s);
   };
-  const end = () => { setK({ x: 0, y: 0 }); onChange(0, 0); };
+  const end = () => { if (knobRef.current) knobRef.current.style.transform = 'translate(0px, 0px)'; onChange(0, 0); };
   return (
-    <div
+    <div ref={baseRef}
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); upd(e); }}
       onPointerMove={(e) => { if (e.buttons) upd(e); }}
       onPointerUp={end} onPointerCancel={end}
-      className="relative w-24 h-24 rounded-full bg-[#0e041d]/85 border-2 border-[#00f3ff]/50 flex items-center justify-center touch-none shadow-[0_0_25px_rgba(0,243,255,0.25)]"
+      className="relative w-36 h-36 rounded-full bg-[#0e041d]/85 border-2 border-[#00f3ff]/50 flex items-center justify-center touch-none shadow-[0_0_25px_rgba(0,243,255,0.25)]"
     >
-      <div className="w-10 h-10 rounded-full g-knob pointer-events-none" style={{ transform: `translate(${k.x}px, ${k.y}px)` }} />
+      <div ref={knobRef} className="w-14 h-14 rounded-full g-knob pointer-events-none" />
     </div>
   );
 }
@@ -105,7 +127,13 @@ export default function App() {
   const rideNight = () => { setLine(null); setLevel(NIGHTS[night].world); setRunId((n) => n + 1); setScreen('gameplay'); };
   const pickUpgrade = (id) => { const nn = night + 1, o = [...ownedRef.current, id, `sign-${nn + 1}`]; setOwnedBoth(o); setNight(nn); persist(nn, o); goCards([...segOutro(night), segDay(nn), segIntro(nn)], 'quest'); };
   const [prompt, setPrompt] = useState(HUB_PROMPT);
-  const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, voice: true, allowSkip: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true });
+  const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, voice: true, allowSkip: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true, questControl: 'stick' });
+  const [pauseOpen, setPauseOpen] = useState(false);
+  // Pause the live scene (quest hub or rail ride) while the quick-settings
+  // popup is open; resume when it closes. The frozen frame stays visible.
+  const openPause = () => { if (screen === 'quest') questRef.current?.pause(); else if (screen === 'gameplay') engineRef.current?.pause(); setPauseOpen(true); };
+  const closePause = () => { setPauseOpen(false); if (screen === 'quest') questRef.current?.resume(); else if (screen === 'gameplay') engineRef.current?.resume(); };
+  const quitToMenu = () => { setPauseOpen(false); setMode('free'); setScreen('landing'); };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   useMusic(screen === 'quest' ? `quest${night + 1}` : screen === 'gameplay' ? `world${level}` : screen === 'hallway' ? 'hub' : 'theme', settings.muted); // engine + hub read this live, so sliders apply instantly
@@ -141,7 +169,16 @@ export default function App() {
       } });
       qs.on('objective', ({ id }) => { const o = N.quest.objectives.find((x) => x.id === id); if (o && o.unlocks) { const next = [...new Set([...ownedRef.current, o.unlocks])]; setOwnedBoth(next); qs.setCartParts(applyUpgrades(resolveConfig({}), next).cartParts); } });
       questRef.current = qs; window.__xf = { ...(window.__xf || {}), quest: () => qs };
-      return () => { qs.dispose(); questRef.current = null; };
+      // Hot-swap the hub avatar to the loaded xFactor GLB rig when ready;
+      // the stand-in shows until then (and stays if the load fails).
+      let avatarCancelled = false;
+      getXFactorRig().then((rig) => {
+        if (!rig) return;
+        if (avatarCancelled) { xfactorRigPromise = null; rig.dispose(); return; }
+        xfactorRigPromise = null; // consumed: the next visit builds a fresh rig
+        qs.setAvatar(rig);
+      });
+      return () => { avatarCancelled = true; qs.dispose(); questRef.current = null; };
     }
     setHud(INIT_HUD);
     const base = { ...WORLDS[level], settings: settingsRef.current }, cfg = mode === 'story' ? applyUpgrades(resolveConfig(base), ownedRef.current) : base;
@@ -207,6 +244,13 @@ export default function App() {
                   <button key={id} onClick={() => setSettings({ ...settings, controlMode: id })} className={`p-3 rounded-xl border text-left ${(settings.controlMode || 'cinematic') === id ? 'border-[#00f3ff] bg-[#00f3ff]/10' : 'border-white/15 bg-[#130724]'}`}><p className="text-xs font-black">{label}</p><p className="text-[10px] text-gray-400 mt-1">{sub}</p></button>
                 ))}
               </div>
+              <h3 className="text-xs font-extrabold text-[#ff007f] uppercase tracking-widest pt-2">Quest Hub Controls</h3>
+              <div className="grid grid-cols-3 gap-2">
+                {[['stick', 'JOYSTICK'], ['tap', 'TAP TO WALK'], ['keys', 'KEYS']].map(([id, label]) => (
+                  <button key={id} onClick={() => setSettings({ ...settings, questControl: id })} className={`p-3 rounded-xl border text-center ${(settings.questControl || 'stick') === id ? 'border-[#00f3ff] bg-[#00f3ff]/10 text-[#00f3ff]' : 'border-white/15 bg-[#130724]'}`}><p className="text-xs font-black">{label}</p></button>
+                ))}
+              </div>
+              <p className="-mt-2 text-[10px] text-gray-500">Joystick: on-screen stick • Tap: tap the ground to walk • Keys: WASD / arrows. Switchable mid-game from the pause menu.</p>
               {[['autoFire', 'Auto-fire when aiming at a target'], ['warnings', 'Incoming-shot warning arrows'], ['compass', 'Enemy compass arrow (easier mode)'], ['questArrow', 'Quest direction arrow'], ['invertX', 'Manual mode: drag right = look right'], ['invertY', 'Manual mode: drag down = look down'], ['muted', 'Mute audio'], ['voice', 'Voice narration (spoken lines)'], ['allowSkip', 'Allow quest skip']].map(([key, label]) => (
                 <label key={key} className="flex items-center justify-between cursor-pointer"><span className="text-sm text-gray-200">{label}</span><input type="checkbox" checked={settings[key]} onChange={(e) => setSettings({ ...settings, [key]: e.target.checked })} className="w-5 h-5 accent-[#ff007f]" /></label>
               ))}
@@ -251,6 +295,7 @@ export default function App() {
               <div className="flex items-center gap-2 pointer-events-auto hud-interactive">
                 <div className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/30 text-right"><p className="text-[9px] text-gray-400 font-bold">INTEGRITY</p><p className="text-xs font-mono font-black">{Math.round((hud.health / (hud.maxHealth || 100)) * 100)}%</p></div>
                 {mode === 'free' && <button onClick={cycleMode} className="px-3 py-2 rounded-xl bg-[#160829]/90 border border-[#00f3ff]/50 text-[#00f3ff] text-[10px] font-black flex items-center gap-1"><Compass className="w-3.5 h-3.5" /><span>{hud.mode}</span></button>}
+                <button onClick={openPause} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">⏸ PAUSE</button>
                 <button onClick={() => setScreen('hallway')} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">HUB</button>
               </div>
             </div>
@@ -316,15 +361,44 @@ export default function App() {
               <p className="text-[10px] font-black tracking-widest text-[#ff007f] uppercase">{NIGHTS[night].title}</p>
               {qstate && qstate.objectives.map((o) => <p key={o.id} className={`text-xs ${o.done ? 'line-through text-gray-500' : o.locked ? 'text-gray-500' : 'text-white'}`}>{o.done ? '✓' : o.locked ? '🔒' : '▸'} {o.label}{o.count > 1 && !o.done ? ` (${o.progress}/${o.count})` : ''}</p>)}
             </div>
-            {settings.allowSkip && <button onClick={() => questRef.current?.skip()} className="pointer-events-auto hud-interactive px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>}
+            <div className="flex gap-2 pointer-events-auto hud-interactive">
+              <button onClick={openPause} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-[10px] font-bold">⏸ PAUSE</button>
+              {settings.allowSkip && <button onClick={() => questRef.current?.skip()} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>}
+            </div>
           </div>
           {settings.questArrow !== false && qstate && qstate.target && !qstate.complete && (() => {
             const t = qstate.target, ahead = Math.abs(t.dyaw) < 0.5, a = ahead ? -Math.PI / 2 : -t.dyaw > 0 ? 0 : Math.PI;
             return <div className="absolute pointer-events-none text-center" style={{ left: `${50 + Math.cos(a) * 30}%`, top: `${44 + Math.sin(a) * 22}%`, transform: 'translate(-50%,-50%)' }}><div className="text-[#ffee00] text-3xl font-black" style={{ transform: `rotate(${a}rad)` }}>➤</div><p className="text-[10px] font-black text-[#ffee00] whitespace-nowrap">{t.label} • {t.dist}m</p></div>;
           })()}
           <div className="flex items-end justify-between">
-            <div className="pointer-events-auto hud-interactive"><Joystick onChange={(x, y) => questRef.current?.setMoveInput(x, y)} /></div>
-            <p className="text-[10px] text-gray-400 text-right">Left: move • drag to turn • tap to walk</p>
+            {(settings.questControl || 'stick') === 'stick'
+              ? <div className="pointer-events-auto hud-interactive"><Joystick onChange={(x, y) => questRef.current?.setMoveInput(x, y)} /></div>
+              : <div className="pointer-events-auto hud-interactive px-3.5 py-2 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/30 text-[11px] font-bold text-[#00f3ff]">{(settings.questControl || 'stick') === 'tap' ? 'TAP TO WALK' : 'WASD / ARROWS TO MOVE'}</div>}
+            <p className="text-[10px] text-gray-400 text-right">{(settings.questControl || 'stick') === 'stick' ? 'Left: move • drag to turn • tap to walk' : (settings.questControl || 'stick') === 'tap' ? 'Tap to walk • drag to turn' : 'WASD: move • drag to turn'}</p>
+          </div>
+        </div>
+      )}
+
+      {pauseOpen && (screen === 'quest' || screen === 'gameplay') && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 px-6">
+          <div className="w-full max-w-xs rounded-2xl bg-[#0e051a] border border-[#00f3ff]/40 p-5 space-y-4">
+            <h2 className="text-lg font-black tracking-widest text-center">PAUSED</h2>
+            <div className="space-y-2">
+              <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Controls — quest hub</p>
+              <div className="grid grid-cols-3 gap-2">
+                {[['stick', 'JOYSTICK'], ['tap', 'TAP'], ['keys', 'KEYS']].map(([id, label]) => (
+                  <button key={id} onClick={() => setSettings({ ...settings, questControl: id })} className={`py-2.5 rounded-xl border text-[11px] font-black ${(settings.questControl || 'stick') === id ? 'border-[#00f3ff] bg-[#00f3ff]/15 text-[#00f3ff]' : 'border-white/15 bg-[#130724] text-gray-300'}`}>{label}</button>
+                ))}
+              </div>
+              <p className="text-[10px] text-gray-500">Joystick: on-screen stick • Tap: tap the ground to walk • Keys: WASD / arrows.</p>
+            </div>
+            <label className="flex items-center justify-between cursor-pointer"><span className="text-sm text-gray-200">Mute audio</span><input type="checkbox" checked={settings.muted} onChange={(e) => setSettings({ ...settings, muted: e.target.checked })} className="w-5 h-5 accent-[#ff007f]" /></label>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-gray-400"><span>Look sensitivity</span><span>{settings.sensitivity.toFixed(2)}x</span></div>
+              <input type="range" min="0.25" max="2.5" step="0.05" value={settings.sensitivity} onChange={(e) => setSettings({ ...settings, sensitivity: parseFloat(e.target.value) })} className="w-full accent-[#00f3ff]" />
+            </div>
+            <button onClick={closePause} className="w-full py-3.5 rounded-2xl bg-[#ff007f] text-white font-black tracking-widest">RESUME</button>
+            <button onClick={quitToMenu} className="w-full py-2.5 rounded-2xl bg-[#180a2e] border border-white/15 font-bold tracking-widest text-sm">QUIT TO MENU</button>
           </div>
         </div>
       )}

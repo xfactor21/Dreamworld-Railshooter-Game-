@@ -1,5 +1,5 @@
 // DRAFT rail-level commentary (Ego = the player, Chris = the sleeper). Placeholder lines to rewrite. Repeating lines alternate (cycle) and never repeat back-to-back.
-const S = { voice: { name: '???', color: '#9ca3af' }, ego: { name: 'Ego', color: '#00f3ff' }, chris: { name: 'Chris', color: '#f3f4f6' }, queen: { name: 'The Queen', color: '#ff007f' }, leviathan: { name: 'Overmind', color: '#00f3ff' }, chronos: { name: 'Chronos', color: '#ffaa00' }, seraph: { name: 'Seraph', color: '#b700ff' } };
+const S = { voice: { name: '???', color: '#9ca3af' }, ego: { name: 'Ego', color: '#00f3ff' }, chris: { name: 'Chris', color: '#f3f4f6' }, automaton: { name: 'The Automaton', color: '#ff007f' }, leviathan: { name: 'Overmind', color: '#00f3ff' }, chronos: { name: 'Chronos', color: '#ffaa00' }, seraph: { name: 'Seraph', color: '#b700ff' } };
 const common = (n, o) => [
   { id: `w${n}-intro`, when: { type: 'start' }, priority: 2, beats: o.intro },
   { id: `w${n}-hit`, when: { type: 'damage' }, speaker: 'ego', text: 'Something hit me. Where did that come from?' },
@@ -16,7 +16,7 @@ export const STORY = {
   1: { speakers: S, minGap: 6, lines: common(1, {
     intro: [{ speaker: 'chris', text: "Hold on, Ego.", hold: 2.2 }, { speaker: 'ego', text: "Cart's moving. Don't look down. Don't look at anything.", hold: 3.4 }],
     lull: ['Quiet. I hate quiet.', 'Where did everything go?', 'Too quiet. Somebody is loading a gun made of cards.'],
-    who: 'queen', bossIntro: 'Off with its head.', half: 'You are not the first thing to crack in this place.',
+    who: 'automaton', bossIntro: 'I was built to keep you down here.', half: 'You are not the first thing to crack in this place.',
     win: [{ speaker: 'ego', text: 'One mirror down. The rail goes up.' }],
     extra: [
       { id: 'w1-first', when: { type: 'wake', kind: 'shooter' }, speaker: 'ego', text: "Cards. Of course it's cards.", fx: [{ focus: 'nearest', seconds: 2.5 }] },

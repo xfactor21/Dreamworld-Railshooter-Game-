@@ -103,12 +103,35 @@ export class QuestScene {
   }
   _buildAvatar() {
     const c = this.cfg, a = c.avatar && c.avatar.build ? c.avatar.build(c.primaryColor, c.secondaryColor) : defaultAvatar(c.primaryColor, c.secondaryColor);
+    this._standin = (c.avatar && c.avatar.build) ? null : a;
     this.avatar = new THREE.Group(); this.avatar.add(a); this.scene.add(this.avatar); this.avatar.position.copy(this.pos);
+    this.avatarRig = null;
     if (c.avatar && c.avatar.clips && c.avatar.clips.length) {
       const cl = c.avatar.clips; this.mixer = new THREE.AnimationMixer(a);
       const pick = (re) => cl.find((x) => re.test(x.name)); this.acts = { idle: this.mixer.clipAction(pick(/idle|stand|breath/i) || cl[0]) }; const w = pick(/walk|run|jog/i); if (w) this.acts.walk = this.mixer.clipAction(w);
       this.acts.idle.play(); this.cur = 'idle';
     }
+  }
+  /** Hot-swap the hub avatar to a loaded rig (e.g. the xFactor GLB). The
+   * previous avatar's geometries are disposed; a disposed rig is refused so
+   * a stale async load can never put a dead model on screen. Returns true
+   * when the swap happened. The stand-in stays if rig is null/disposed. */
+  setAvatar(rig) {
+    if (!rig || !rig.group || rig.disposed) return false;
+    const old = this.avatarRig;
+    this.avatar.clear();
+    if (old && old !== rig) { try { old.dispose(); } catch (e) {} }
+    else if (!old) {
+      // Stand-in teardown: dispose its procedural geometries/materials.
+      this._disposeObject(this._standin);
+    }
+    this.avatar.add(rig.group);
+    this.avatarRig = rig;
+    return true;
+  }
+  _disposeObject(o) {
+    if (!o) return;
+    o.traverse((x) => { if (x.geometry) x.geometry.dispose(); if (x.material) (Array.isArray(x.material) ? x.material : [x.material]).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); }); });
   }
   _bind() {
     const ray = new THREE.Raycaster(); let drag = false, down = { x: 0, y: 0 }, last = { x: 0, y: 0 };
@@ -145,7 +168,10 @@ export class QuestScene {
       const moving = dir.lengthSq() > 0.01 && !this.finished;
       if (moving) { dir.normalize(); this.pos.addScaledVector(dir, 7 * dt); const rr = Math.hypot(this.pos.x, this.pos.z); if (rr > R - 1.5) this.pos.multiplyScalar((R - 1.5) / rr); this.avatar.rotation.y += wrap(Math.atan2(dir.x, dir.z) - this.avatar.rotation.y) * (1 - Math.exp(-14 * dt)); }
       this.avatar.position.copy(this.pos);
-      if (this.mixer) { this.mixer.update(dt); const want = moving && this.acts.walk ? 'walk' : 'idle'; if (want !== this.cur) { this.acts[this.cur].fadeOut(0.2); this.acts[want].reset().fadeIn(0.2).play(); this.cur = want; } } else this.avatar.position.y = moving ? Math.abs(Math.sin(el * 11)) * 0.12 : 0;
+      if (this.avatarRig) {
+        const yawRate = (this.yaw - (this._prevYaw ?? this.yaw)) / Math.max(dt, 1e-3); this._prevYaw = this.yaw;
+        this.avatarRig.update(dt, { time: el, moving, speed: moving ? 1 : 0, turnRate: THREE.MathUtils.clamp(yawRate, -2, 2) });
+      } else if (this.mixer) { this.mixer.update(dt); const want = moving && this.acts.walk ? 'walk' : 'idle'; if (want !== this.cur) { this.acts[this.cur].fadeOut(0.2); this.acts[want].reset().fadeIn(0.2).play(); this.cur = want; } } else this.avatar.position.y = moving ? Math.abs(Math.sin(el * 11)) * 0.12 : 0;
       this.props.forEach((p) => { if (p.taken) return; p.obj.rotation.y += dt * 1.2; if (p.o.type === 'collect') p.obj.position.y = p.baseY + Math.sin(el * 2 + p.ph) * 0.25; if (p.o.type === 'talk') p.obj.lookAt(this.pos.x, p.obj.position.y, this.pos.z); if (Math.hypot(p.obj.position.x - this.pos.x, p.obj.position.z - this.pos.z) < p.r) this._trigger(p); });
       const D = 8, H = 4.6, cx = this.pos.x + Math.sin(this.yaw) * D, cz = this.pos.z + Math.cos(this.yaw) * D;
       this.camera.position.lerp(new THREE.Vector3(cx, H, cz), 1 - Math.exp(-8 * dt));

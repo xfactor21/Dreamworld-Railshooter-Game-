@@ -3,7 +3,7 @@
 // Together they are xFactor. All lines are placeholders to rewrite. Line ids are stable so voice clips can be named after them.
 export const SPEAKERS = {
   chris: { name: 'Chris', color: '#f3f4f6' }, ego: { name: 'Ego', color: '#00f3ff' }, voice: { name: '???', color: '#9ca3af' },
-  doorknob: { name: 'The Doorknob', color: '#ffaa00' }, queen: { name: 'The Queen', color: '#ff007f' }, leviathan: { name: 'Overmind', color: '#00f3ff' },
+  doorknob: { name: 'The Doorknob', color: '#ffaa00' }, automaton: { name: 'The Automaton', color: '#ff007f' }, leviathan: { name: 'Overmind', color: '#00f3ff' },
   chronos: { name: 'Chronos', color: '#ffaa00' }, seraph: { name: 'Seraph', color: '#b700ff' }, pendulum: { name: 'The Pendulum', color: '#ffaa00' },
 };
 const B = (speaker, text, hold) => ({ speaker, text, ...(hold ? { hold } : {}) });
@@ -89,7 +89,7 @@ const quest2 = {
   ] },
 };
 const quest3 = {
-  name: 'The Clockwork Floor', area: { style: 'clockwork', radius: 28 }, primaryHex: '#ffaa00', secondaryHex: '#ff0055', fogColor: 0x110802, seed: 33,
+  name: 'Clockwork Tower', area: { style: 'clockwork', radius: 28 }, primaryHex: '#ffaa00', secondaryHex: '#ff0055', fogColor: 0x110802, seed: 33,
   objectives: [
     { id: 'gears', type: 'collect', count: 3, label: 'Find 3 clock gears', item: { shape: 'gear' } },
     { id: 'pendulum', type: 'talk', label: 'Talk to the Pendulum', requires: ['gears'], npc: { name: 'The Pendulum' }, at: [[12, -10]] },
@@ -111,7 +111,7 @@ const quest3 = {
   ] },
 };
 const quest4 = {
-  name: 'The Monolith Court', area: { style: 'monolith', radius: 30 }, primaryHex: '#b700ff', secondaryHex: '#00f3ff', fogColor: 0x060012, seed: 44,
+  name: 'Monolith', area: { style: 'monolith', radius: 30 }, primaryHex: '#b700ff', secondaryHex: '#00f3ff', fogColor: 0x060012, seed: 44,
   objectives: [
     { id: 'coil', type: 'collect', label: 'Take the overdrive coil', item: { shape: 'gem' }, unlocks: 'ability-overdrive' },
     { id: 'summit', type: 'reach', label: 'Reach the summit door', requires: ['coil'], at: [[0, -20]] },
