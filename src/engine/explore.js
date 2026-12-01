@@ -9,9 +9,7 @@ const mat = (c, g = 0.5) => new THREE.MeshStandardMaterial({ color: c, emissive:
 const M = (geo, m, p = [0, 0, 0], r = [0, 0, 0]) => { const x = new THREE.Mesh(geo, m); x.position.set(...p); x.rotation.set(...r); return x; };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Stand-in "Ego" (dark suit, glowing visor and X). Fallback when the real
- * xFactor GLB cannot load — App passes config.avatar = the GLB rig.
- * Faces +Z. */
+/** Stand-in "Ego" (dark suit, glowing visor and X). Replace with your animated .glb via config.avatar = {build, clips}. Faces +Z. */
 export function defaultAvatar(P, Q) {
   const g = new THREE.Group(), dark = new THREE.MeshStandardMaterial({ color: 0x14081e, roughness: 0.5, metalness: 0.4 });
   g.add(M(new THREE.CylinderGeometry(0.42, 0.5, 1.4, 12), dark, [0, 1.15, 0]), M(new THREE.SphereGeometry(0.4, 14, 12), dark, [0, 2.1, 0]), M(new THREE.BoxGeometry(0.62, 0.14, 0.1), mat(Q, 1.4), [0, 2.12, 0.34]),
@@ -104,38 +102,13 @@ export class QuestScene {
     });
   }
   _buildAvatar() {
-    const c = this.cfg;
-    this.avatar = new THREE.Group();
-    const built = c.avatar && c.avatar.build ? c.avatar.build(c.primaryColor, c.secondaryColor) : defaultAvatar(c.primaryColor, c.secondaryColor);
-    this.avatar.add(built); this.scene.add(this.avatar); this.avatar.position.copy(this.pos);
-    this._applyAvatarRig(c.avatar);
-  }
-  /** (Re)bind an avatar config {build, clips?, update?} to the scene.
-   * `update(dt, {time, moving, speed, turnRate, lastShotAt, seated})` is the
-   * procedural-rig hook (the xFactor GLB rig); `clips` is the legacy
-   * skeletal-clip path. Either may be absent. */
-  _applyAvatarRig(a) {
-    this.avatarRig = a || null;
-    this.avatarUpdate = a && typeof a.update === 'function' ? a.update : null;
-    this.mixer = null; this.acts = null; this.cur = 'idle';
-    if (a && a.clips && a.clips.length) {
-      const built = this.avatar.children[0];
-      const cl = a.clips; this.mixer = new THREE.AnimationMixer(built);
+    const c = this.cfg, a = c.avatar && c.avatar.build ? c.avatar.build(c.primaryColor, c.secondaryColor) : defaultAvatar(c.primaryColor, c.secondaryColor);
+    this.avatar = new THREE.Group(); this.avatar.add(a); this.scene.add(this.avatar); this.avatar.position.copy(this.pos);
+    if (c.avatar && c.avatar.clips && c.avatar.clips.length) {
+      const cl = c.avatar.clips; this.mixer = new THREE.AnimationMixer(a);
       const pick = (re) => cl.find((x) => re.test(x.name)); this.acts = { idle: this.mixer.clipAction(pick(/idle|stand|breath/i) || cl[0]) }; const w = pick(/walk|run|jog/i); if (w) this.acts.walk = this.mixer.clipAction(w);
       this.acts.idle.play(); this.cur = 'idle';
     }
-  }
-  /** Hot-swap the player character (used when the xFactor GLB finishes loading after the scene mounts). Safe to call with the fallback still showing. */
-  setAvatar(a) {
-    if (!a || typeof a.build !== 'function' || !this.avatar) return;
-    const old = this.avatar.children[0];
-    const built = a.build(this.cfg.primaryColor, this.cfg.secondaryColor);
-    if (old) {
-      this.avatar.remove(old);
-      old.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); });
-    }
-    this.avatar.add(built);
-    this._applyAvatarRig(a);
   }
   _bind() {
     const ray = new THREE.Raycaster(); let drag = false, down = { x: 0, y: 0 }, last = { x: 0, y: 0 };
@@ -172,12 +145,7 @@ export class QuestScene {
       const moving = dir.lengthSq() > 0.01 && !this.finished;
       if (moving) { dir.normalize(); this.pos.addScaledVector(dir, 7 * dt); const rr = Math.hypot(this.pos.x, this.pos.z); if (rr > R - 1.5) this.pos.multiplyScalar((R - 1.5) / rr); this.avatar.rotation.y += wrap(Math.atan2(dir.x, dir.z) - this.avatar.rotation.y) * (1 - Math.exp(-14 * dt)); }
       this.avatar.position.copy(this.pos);
-      if (this.mixer) { this.mixer.update(dt); const want = moving && this.acts.walk ? 'walk' : 'idle'; if (want !== this.cur) { this.acts[this.cur].fadeOut(0.2); this.acts[want].reset().fadeIn(0.2).play(); this.cur = want; } } else if (!this.avatarUpdate) this.avatar.position.y = moving ? Math.abs(Math.sin(el * 11)) * 0.12 : 0;
-      if (this.avatarUpdate) { // procedural rig (xFactor GLB): walk/idle/lean/blink from real game state
-        const turnRate = THREE.MathUtils.clamp((this.yaw - (this._prevYaw ?? this.yaw)) / Math.max(dt, 1e-3), -2, 2);
-        this._prevYaw = this.yaw;
-        this.avatarUpdate(dt, { time: el, moving, speed: moving ? 1 : 0, turnRate });
-      }
+      if (this.mixer) { this.mixer.update(dt); const want = moving && this.acts.walk ? 'walk' : 'idle'; if (want !== this.cur) { this.acts[this.cur].fadeOut(0.2); this.acts[want].reset().fadeIn(0.2).play(); this.cur = want; } } else this.avatar.position.y = moving ? Math.abs(Math.sin(el * 11)) * 0.12 : 0;
       this.props.forEach((p) => { if (p.taken) return; p.obj.rotation.y += dt * 1.2; if (p.o.type === 'collect') p.obj.position.y = p.baseY + Math.sin(el * 2 + p.ph) * 0.25; if (p.o.type === 'talk') p.obj.lookAt(this.pos.x, p.obj.position.y, this.pos.z); if (Math.hypot(p.obj.position.x - this.pos.x, p.obj.position.z - this.pos.z) < p.r) this._trigger(p); });
       const D = 8, H = 4.6, cx = this.pos.x + Math.sin(this.yaw) * D, cz = this.pos.z + Math.cos(this.yaw) * D;
       this.camera.position.lerp(new THREE.Vector3(cx, H, cz), 1 - Math.exp(-8 * dt));

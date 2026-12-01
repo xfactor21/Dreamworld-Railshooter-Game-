@@ -18,6 +18,5 @@ export { SHOTS, PROJECTILES, registerShot, registerProjectile } from './shots.js
 export { ABILITIES, registerAbility } from './abilities.js';
 export { UPGRADES, registerUpgrade, applyUpgrades } from './upgrades.js';
 export { buildCartParts } from './cart.js';
-export { loadXFactorGltf, buildXFactorRig } from './xfactorAvatar.js';
 export { QuestState, mulberry32, placeAround } from './quest.js';
 export { QuestScene, defaultAvatar } from './explore.js';
