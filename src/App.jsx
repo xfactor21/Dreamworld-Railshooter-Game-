@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Zap, Sparkles, AlertTriangle, ArrowLeft, Award, Compass, Settings as SettingsIcon, Skull } from 'lucide-react';
 import { Omni3DEngine, MirrorHub, QuestScene, applyUpgrades, resolveConfig, UPGRADES, ABILITIES, VERSION as ENGINE_VERSION } from './engine/index.js';
+import { loadXFactorGltf, buildXFactorRig } from './engine/xfactorAvatar.js';
 
 const BUILD = '0.01'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 import { DREAMWORLD, NIGHTS, PROLOGUE, ENDING, SPEAKERS } from './engine/presets/dreamworld.js';
@@ -75,6 +76,9 @@ export default function App() {
   const [line, setLine] = useState(null), lineTimer = useRef(null);
   const [mode, setMode] = useState('free'), [night, setNight] = useState(0), [owned, setOwned] = useState([]), ownedRef = useRef([]);
   const [cards, setCards] = useState(null), [qstate, setQstate] = useState(null), [offer, setOffer] = useState(null), questRef = useRef(null);
+  // Warm the xFactor GLB cache at launch, so the quest hub shows the real
+  // character the moment it mounts (fallback: the procedural Ego stand-in).
+  useEffect(() => { loadXFactorGltf().catch(() => {}); }, []);
   const [save, setSave] = useState(() => { try { return JSON.parse(localStorage.getItem('xf-dreamworld-save')); } catch (e) { return null; } });
   // Save shape: { night, owned, pendingOffer?, completed? } — night = the next night to play.
   const persist = (n, o, extra = {}) => { const s = { night: n, owned: o, ...extra }; setSave(s); try { localStorage.setItem('xf-dreamworld-save', JSON.stringify(s)); } catch (e) { /* ignore */ } };
@@ -141,6 +145,9 @@ export default function App() {
       } });
       qs.on('objective', ({ id }) => { const o = N.quest.objectives.find((x) => x.id === id); if (o && o.unlocks) { const next = [...new Set([...ownedRef.current, o.unlocks])]; setOwnedBoth(next); qs.setCartParts(applyUpgrades(resolveConfig({}), next).cartParts); } });
       questRef.current = qs; window.__xf = { ...(window.__xf || {}), quest: () => qs };
+      // Swap in the real xFactor character (GLB rig) as soon as it is built;
+      // the procedural Ego stand-in shows until then, so the scene never waits.
+      buildXFactorRig().then((rig) => { if (questRef.current === qs) qs.setAvatar({ build: () => rig.group, update: rig.update, clips: [] }); }).catch(() => {});
       return () => { qs.dispose(); questRef.current = null; };
     }
     setHud(INIT_HUD);
