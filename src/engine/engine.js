@@ -115,6 +115,57 @@ export class Omni3DEngine {
     const lg=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.24,0.92),m1); lg.position.set(-0.78,-0.45,-1.1);
     const rg=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.24,0.92),m2); rg.position.set(0.78,-0.45,-1.1);
     this.cockpit.add(lg,rg); this.scene.add(this.cockpit); this._buildCart();
+    this._buildCockpitFurniture();
+  }
+  // P7: permanent cart hood/front + procedural hands (cockpit furniture, not owned parts).
+  _buildCockpitFurniture(){
+    const P=this.cfg.primaryColor, Q=this.cfg.secondaryColor;
+    const pink=new THREE.MeshStandardMaterial({color:P,emissive:P,emissiveIntensity:1.2,metalness:0.5,roughness:0.3});
+    const cyan=new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:1.2,metalness:0.5,roughness:0.3});
+    // Hood: sloping front panel at the bottom of the view, pink trim + small X on the trim.
+    // Top edge sits above the dialogue banner (NDC ~-0.47) so the trim stays visible while lines play.
+    // Panel is MeshBasicMaterial (unlit) — the pink player light at the camera would wash a lit dark panel magenta.
+    // The X is small and rides the trim line: a full-size X on the panel face would sit behind the banner.
+    const hood=new THREE.Group(); hood.position.set(0,-0.60,-1.3); hood.rotation.x=-0.5;
+    const panel=new THREE.Mesh(new THREE.BoxGeometry(2.1,0.28,0.06),new THREE.MeshBasicMaterial({color:0x0d0512}));
+    hood.add(panel);
+    const trim=new THREE.Mesh(new THREE.BoxGeometry(2.1,0.03,0.02),new THREE.MeshStandardMaterial({color:P,emissive:P,emissiveIntensity:0.8,metalness:0.5,roughness:0.3}));
+    trim.position.set(0,0.14,0.04); hood.add(trim);
+    const x1=new THREE.Mesh(new THREE.BoxGeometry(0.14,0.03,0.02),new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:1.0,metalness:0.5,roughness:0.3}));
+    x1.position.set(0,0.14,0.05); x1.rotation.z=0.785; hood.add(x1);
+    const x2=new THREE.Mesh(new THREE.BoxGeometry(0.14,0.03,0.02),new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:1.0,metalness:0.5,roughness:0.3}));
+    x2.position.set(0,0.14,0.05); x2.rotation.z=-0.785; hood.add(x2);
+    this.cockpit.add(hood); this.hood=hood;
+    // Hands: dark glove, palm + curled fingers + thumb + glowing cuff.
+    // Raised clear of the dialogue banner (top edge NDC ~-0.47) and scaled to read as hands, not blobs.
+    const mkHand=(side,cuffMat)=>{
+      const g=new THREE.Group();
+      const glove=new THREE.MeshStandardMaterial({color:0x2a1230,emissive:0x30102e,emissiveIntensity:0.4,roughness:0.6,metalness:0.3});
+      const palm=new THREE.Mesh(new THREE.SphereGeometry(0.11,14,12),glove); palm.scale.set(1,1.35,0.65); g.add(palm);
+      for(let i=0;i<4;i++){ const f=new THREE.Mesh(new THREE.CapsuleGeometry(0.028,0.09,4,8),glove); f.position.set(-0.06+i*0.04,0.15,-0.02); f.rotation.x=-0.6; g.add(f); }
+      const thumb=new THREE.Mesh(new THREE.CapsuleGeometry(0.03,0.08,4,8),glove); thumb.position.set(side*0.11,0.02,0.03); thumb.rotation.z=side*0.7; g.add(thumb);
+      const cuff=new THREE.Mesh(new THREE.CylinderGeometry(0.11,0.12,0.09,12),cuffMat); cuff.position.set(0,-0.17,0); g.add(cuff);
+      return g;
+    };
+    this.handL=mkHand(-1,cyan); this.handR=mkHand(1,pink);
+    this.handL.scale.setScalar(0.72); this.handR.scale.setScalar(0.72);
+    this.handL.position.set(-0.34,-0.30,-1.2); this.handL.rotation.set(0.15,0.3,0.1);
+    this.handR.position.set(0.34,-0.30,-1.2); this.handR.rotation.set(0.15,-0.3,-0.1);
+    this.handL.userData.rest={x:-0.34,y:-0.30,z:-1.2,rx:0.15};
+    this.handR.userData.rest={x:0.34,y:-0.30,z:-1.2,rx:0.15};
+    this.cockpit.add(this.handL,this.handR);
+    this.throwT=0; this.THROW_DUR=0.16;
+  }
+  // P7: throw animation — right hand swings up + forward on fire, then returns.
+  _updateHands(dt){
+    if(this.throwT>0) this.throwT=Math.max(0,this.throwT-dt);
+    const p=this.throwT>0?1-this.throwT/this.THROW_DUR:0;
+    const swing=Math.sin(Math.min(p,1)*Math.PI);
+    const r=this.handR.userData.rest;
+    this.handR.position.set(r.x,r.y+swing*0.28,r.z-swing*0.38);
+    this.handR.rotation.x=r.rx-swing*0.55;
+    const l=this.handL.userData.rest;
+    this.handL.position.set(l.x,l.y+swing*0.07,l.z-swing*0.09);
   }
 
   _buildLandmarks(){
@@ -244,9 +295,11 @@ export class Omni3DEngine {
     const tier=this.cfg.difficulty, W=this.cfg.weapon, now=performance.now();
     if(now-(this.lastShot||0)<W.cd*(this.overdrive?0.5:1)*1000) return; this.lastShot=now;
     this.audio.playLaser(tier); this.shotsFired+=W.shots.length; this._emit('fire',{tier}); this.recoilVel.z+=5.5;
-    const base=target.clone().sub(this.camera.position).normalize(), up=this._camUp();
+    this.throwT=this.THROW_DUR; // P7: right hand throws
+    const spawn=new THREE.Vector3(); this.handR.getWorldPosition(spawn); // P7: projectile leaves from the hand
+    const base=target.clone().sub(spawn).normalize(), up=this._camUp();
     for(const sp of W.shots){
-      const star=(PROJECTILES[W.projectile||'star']||PROJECTILES.star)(this.cfg,tier); star.position.copy(this.camera.position).add(new THREE.Vector3(0,-0.25,0));
+      const star=(PROJECTILES[W.projectile||'star']||PROJECTILES.star)(this.cfg,tier); star.position.copy(spawn);
       const dir=base.clone().applyAxisAngle(up,sp);
       star.userData={prevPos:star.position.clone(),vel:dir.multiplyScalar(W.speed),gravityDrop:-2.5,ttl:1.4,damage:W.dmg+(this.overdrive?1:0),splash:W.splash,pierce:W.pierce,homing:W.homing,hitSet:new Set()};
       this.scene.add(star); this.projectiles.push(star);
@@ -481,6 +534,7 @@ export class Omni3DEngine {
       this.playerLight.position.copy(cam.position);
       this.audio.updateListener(cam);
       if(this.cb.onReticle){ const sc=this._scheme(), r=sc.reticle(this); this.cb.onReticle(r.x,r.y,this.locked,sc.id); }
+      this._updateHands(dt); // P7: throw animation
       this.cockpit.position.copy(cam.position); this.cockpit.quaternion.copy(cam.quaternion); this.cockpit.translateZ(this.recoilPos.z);
       this.empCharge=Math.min(100,this.empCharge+dt*this.cfg.rules.empRegen);
       const RL=this.cfg.rules; this.comboTimer+=dt; if(this.comboTimer>RL.comboDecay&&this.combo>1){ this.combo--; this.comboTimer=RL.comboDecay/2; }
