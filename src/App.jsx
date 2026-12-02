@@ -289,15 +289,18 @@ function Cards({ segments, onDone, playClip, stopClip }) {
   const [fi, setFi] = useState(0);
   // Slide beats (the n1 outro): the two frames stack as one tall strip and
   // slide DOWN — A exits at the bottom, B slides in from the top — so they
-  // read as one long image. A holds ~1s, slides ~1.2s, B holds until tap.
+  // read as one long image. A holds 3s (the per-image minimum, same as the
+  // crossfade beats), slides ~1.2s, B holds until tap.
   // Per-beat option (b.slide, exactly 2 frames); other multi-frame beats
   // keep their crossfades.
   const [slid, setSlid] = useState(false);
   const seg = segments[si], beats = seg.beats, b = beats[Math.min(i, beats.length - 1)] || { text: '' }, sp = SPEAKERS[b.speaker] || { name: '', color: '#9ca3af' };
   // Frames: plain strings are centered stills; {src, pos} stills carry a
-  // portrait focal point (object-position x%). Stills render full-bleed
-  // (cover) on every screen — on portrait the focal point keeps the subject
-  // in the visible slice instead of letterboxing the frame into a small band.
+  // portrait focal point (object-position x%). Stills render fit (contain)
+  // on every screen so the WHOLE 16:9 image is visible — on portrait the
+  // frame letterboxes (black bars top/bottom) instead of cropping the
+  // sides, per Chris's playtest (Dec 2): "show it all even though it won't
+  // fill the screen." The focal point still positions the contained image.
   const frames = b.img ? (Array.isArray(b.img) ? b.img : [b.img]).map((f) => (typeof f === 'string' ? { src: f, pos: '50' } : f)) : [];
   const isSlide = !!(b.slide && frames.length === 2);
   // Narration sits at the TOP for Chris (and other speakers) and at the
@@ -310,9 +313,15 @@ function Cards({ segments, onDone, playClip, stopClip }) {
   useEffect(() => {
     setFi(0);
     setSlid(false);
-    if (isSlide) { const t = setTimeout(() => setSlid(true), 1000); return () => clearTimeout(t); }
+    if (isSlide) { const t = setTimeout(() => setSlid(true), 3000); return () => clearTimeout(t); }
     if (!b.img || !Array.isArray(b.img) || b.img.length <= 1) return;
-    const step = ((b.hold || 3) * 1000) / b.img.length;
+    // MIN_PER_IMAGE_HOLD: each still holds at least 3s, even if that runs
+    // past the narration clip (Chris's playtest, Dec 2: "each image, when
+    // they Auto change, to be there at least a few seconds. Even if they
+    // extend past the narration"). The beat's total cycle extends as needed;
+    // the last frame still rests until tap.
+    const MIN_PER_IMAGE_HOLD = 3000;
+    const step = Math.max(((b.hold || 3) * 1000) / b.img.length, MIN_PER_IMAGE_HOLD);
     const id = setInterval(() => setFi((x) => Math.min(x + 1, b.img.length - 1)), step);
     return () => clearInterval(id);
   }, [si, i]);
@@ -335,12 +344,12 @@ function Cards({ segments, onDone, playClip, stopClip }) {
             // no gap at the join — the two frames read as one long image.
             <div className="absolute left-0 top-0 w-full" style={{ height: '200%', transform: slid ? 'translateY(0)' : 'translateY(-50%)', transition: 'transform 1.2s ease-in-out' }}>
               {[...frames].reverse().map((f, k) => (
-                <img key={k} src={f.src} alt="" draggable={false} className="h-1/2 w-full object-cover" style={{ objectPosition: `${f.pos}% center` }} />
+                <img key={k} src={f.src} alt="" draggable={false} className="h-1/2 w-full object-contain" style={{ objectPosition: `${f.pos}% center` }} />
               ))}
             </div>
           ) : (
             frames.map((f, k) => (
-              <img key={k} src={f.src} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" style={{ opacity: k === fi ? 1 : 0, transition: 'opacity 0.4s ease', objectPosition: `${f.pos}% center` }} />
+              <img key={k} src={f.src} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain" style={{ opacity: k === fi ? 1 : 0, transition: 'opacity 0.4s ease', objectPosition: `${f.pos}% center` }} />
             ))
           )}
           <div className="absolute inset-0 bg-black/35" />
@@ -355,7 +364,6 @@ function Cards({ segments, onDone, playClip, stopClip }) {
             dead-center at the bottom of the frame. */}
         <p className={`text-xs font-black tracking-[0.3em] uppercase mb-4 ${b.labelSide === 'left' ? 'text-left' : ''}`} style={{ color: sp.color, textShadow: '0 1px 8px rgba(0,0,0,0.9)' }}>{sp.name}</p>
         <p className="text-xl leading-relaxed text-gray-100 max-w-md mx-auto min-h-[8rem]" style={{ fontStyle: b.speaker === 'chris' ? 'italic' : 'normal', textShadow: '0 1px 10px rgba(0,0,0,0.95), 0 0 24px rgba(0,0,0,0.8)' }}>{b.text.slice(0, n)}</p>
-        {b.sign && n >= b.text.length && <p className="mt-2 text-sm font-black tracking-widest text-[#00f3ff]" style={{ textShadow: '0 1px 8px rgba(0,0,0,0.9)' }}>✕ SIGN NOTICED: {b.sign}</p>}
       </div>
       <p className="absolute bottom-10 left-0 right-0 text-center text-[11px] text-gray-500 tracking-widest">TAP TO CONTINUE</p>
       <button onClick={(e) => { e.stopPropagation(); onDone(); }} className="absolute top-4 right-4 px-3 py-2 rounded-xl bg-white/5 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>
