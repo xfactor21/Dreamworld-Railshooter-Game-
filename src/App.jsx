@@ -209,7 +209,11 @@ function Cards({ segments, onDone, playClip }) {
         </div>
       )}
       <div className={`absolute left-0 right-0 px-8 text-center ${atTop ? 'top-16' : 'bottom-16'}`}>
-        <p className="text-xs font-black tracking-[0.3em] uppercase mb-4" style={{ color: sp.color, textShadow: '0 1px 8px rgba(0,0,0,0.9)' }}>{sp.name}</p>
+        {/* Per-beat label side (b.labelSide: 'left'): only the small speaker
+            label shifts — the narration text stays centered. Prologue beat 3
+            nudges the EGO label left so it clears the small figure standing
+            dead-center at the bottom of the frame. */}
+        <p className={`text-xs font-black tracking-[0.3em] uppercase mb-4 ${b.labelSide === 'left' ? 'text-left' : ''}`} style={{ color: sp.color, textShadow: '0 1px 8px rgba(0,0,0,0.9)' }}>{sp.name}</p>
         <p className="text-xl leading-relaxed text-gray-100 max-w-md mx-auto min-h-[8rem]" style={{ fontStyle: b.speaker === 'chris' ? 'italic' : 'normal', textShadow: '0 1px 10px rgba(0,0,0,0.95), 0 0 24px rgba(0,0,0,0.8)' }}>{b.text.slice(0, n)}</p>
         {b.sign && n >= b.text.length && <p className="mt-2 text-sm font-black tracking-widest text-[#00f3ff]" style={{ textShadow: '0 1px 8px rgba(0,0,0,0.9)' }}>✕ SIGN NOTICED: {b.sign}</p>}
       </div>

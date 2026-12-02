@@ -72,7 +72,7 @@ export const PROLOGUE = {
   beats: [
     B('chris', 'Every night I close my eyes.', 2.6, F(IMG(csB1), 28)),
     B('chris', 'And every night, he opens his.', 2.8, [IMG(csB2a), IMG(csB2b), IMG(csB2c)]),
-    B('ego', 'Same hole. Same dark. Same feeling that the floor is looking at me.', 4, IMG(csB3)),
+    B('ego', 'Same hole. Same dark. Same feeling that the floor is looking at me.', 4, IMG(csB3), { labelSide: 'left' }),
     B('ego', 'Every night I wake up down here, and I run until the alarm pulls me out.', 4, [F(IMG(csB4), 35), F(IMG(csB4b), 40), F(IMG(csB4c), 40)]),
     B('ego', 'Not tonight. Tonight I build something, and I ride it all the way up.', 4, F(IMG(csB5), 42)),
     B('chris', "I can feel him down there. I just can't reach him.", 3.4, F(IMG(csB6), 45)),
