@@ -679,7 +679,7 @@ export default function App() {
           <div className="w-full max-w-xs rounded-2xl bg-[#0e051a] border border-[#00f3ff]/40 p-5 space-y-4">
             <h2 className="text-lg font-black tracking-widest text-center">PAUSED</h2>
             <div className="space-y-2">
-              <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Controls — quest hub</p>
+              <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Controls — {screen === 'quest' ? 'quest hub' : 'rail'}</p>
               <div className="grid grid-cols-3 gap-2">
                 {[['stick', 'JOYSTICK'], ['tap', 'TAP'], ['keys', 'KEYS']].map(([id, label]) => (
                   <button key={id} onClick={() => setSettings({ ...settings, questControl: id })} className={`py-2.5 rounded-xl border text-[11px] font-black ${(settings.questControl || 'stick') === id ? 'border-[#00f3ff] bg-[#00f3ff]/15 text-[#00f3ff]' : 'border-white/15 bg-[#130724] text-gray-300'}`}>{label}</button>
@@ -722,7 +722,7 @@ export default function App() {
       )}
 
       {screen === 'results' && result && (
-        <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 py-12 bg-[#05020a] max-w-md mx-auto">
+        <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 pt-12 pb-36 max-w-md mx-auto" style={{ background: `radial-gradient(120% 70% at 50% 0%, ${cfg.primaryHex}55, transparent 55%), radial-gradient(100% 60% at 50% 110%, ${cfg.secondaryHex}40, transparent 60%), #05020a` }}>
           <div className="text-center space-y-2 mt-6">
             {result.won ? <Award className="w-12 h-12 text-[#00f3ff] mx-auto" /> : <Skull className="w-12 h-12 text-[#ff0055] mx-auto" />}
             <p className="text-xs font-bold text-[#ff007f] tracking-widest uppercase">{result.won ? `MIRROR ${level} CONQUERED` : 'SYSTEMS FAILED'}</p>

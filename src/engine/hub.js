@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TextureFactory } from './textures.js';
 import { SpatialAudioEngine } from './audio.js';
+import { PostFX } from './postfx.js';
 
 // Walkable 3D mirror hub: pick a world by walking (or tapping) into a mirror.
 /** Walkable 3D mirror hallway level picker. levels = {id:{name,primaryColor,secondaryColor,primaryHex,secondaryHex}}; calls cb.onEnter(id). */
@@ -15,21 +16,29 @@ export class MirrorHub {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(innerWidth, innerHeight); this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     container.innerHTML = ''; container.appendChild(this.renderer.domElement);
-    this._onResize = () => { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); this.renderer.setSize(innerWidth, innerHeight); };
+    this._onResize = () => { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); this.renderer.setSize(innerWidth, innerHeight); if (this.fx) this.fx.setSize(innerWidth, innerHeight); };
     addEventListener('resize', this._onResize);
 
-    sc.add(new THREE.AmbientLight(0xffffff, 2.4));
+    sc.add(new THREE.AmbientLight(0xffffff, 1.0));
     this.light = new THREE.PointLight(0xff007f, 6, 65, 0); sc.add(this.light);
-    const rim = new THREE.DirectionalLight(0x00f3ff, 3.5); rim.position.set(15, 35, 20); sc.add(rim);
+    const rim = new THREE.DirectionalLight(0x00f3ff, 3.5); rim.position.set(15, 35, 20);
+    rim.shadow.mapSize.set(1024, 1024); rim.shadow.camera.left = -30; rim.shadow.camera.right = 30; rim.shadow.camera.top = 30; rim.shadow.camera.bottom = -30; rim.shadow.camera.near = 1; rim.shadow.camera.far = 120; rim.shadow.bias = -0.002;
+    sc.add(rim);
+    this.fx = new PostFX(this.renderer, this.scene, this.camera, { shadowLight: rim, managePixelRatio: true });
 
     const n = Object.keys(levels).length; this.zMin = -4 - (n - 1) * 9 - 4;
     const hallLen = 14 - (this.zMin - 10), zMid = (14 + (this.zMin - 10)) / 2;
-    const ft = TextureFactory.createMarbleChecker('#0b0317', '#1f0933', '#ff007f'); ft.repeat.set(4, hallLen / 4);
-    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(18, hallLen), new THREE.MeshStandardMaterial({ map: ft, bumpMap: ft, bumpScale: 0.05, roughness: 0.15, metalness: 0.75 }));
-    this.floor.rotation.x = -Math.PI / 2; this.floor.position.z = zMid; sc.add(this.floor);
-    const ct = TextureFactory.createTechGrid('#040108', '#00f3ff', '#ff007f'); ct.repeat.set(4, hallLen / 4);
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(18, hallLen), new THREE.MeshBasicMaterial({ map: ct }));
+    const ft = TextureFactory.createRunner(); ft.repeat.set(2, hallLen / 8);
+    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(18, hallLen), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.6, metalness: 0.2 }));
+    this.floor.rotation.x = -Math.PI / 2; this.floor.position.z = zMid; this.floor.receiveShadow = true; sc.add(this.floor);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(18, hallLen), new THREE.MeshStandardMaterial({ color: 0x0a0512, roughness: 0.9, metalness: 0.1 }));
     ceil.rotation.x = Math.PI / 2; ceil.position.set(0, 9.5, zMid); sc.add(ceil);
+    // Ceiling light panels (emissive, alternating) so the ceiling has light with a source.
+    for (let z = 10; z >= this.zMin - 10; z -= 10) {
+      const pcol = z % 20 === 0 ? 0xff007f : 0x00f3ff;
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.4), new THREE.MeshBasicMaterial({ color: pcol }));
+      panel.rotation.x = Math.PI / 2; panel.position.set(0, 9.45, z); sc.add(panel);
+    }
 
     for (let z = 10; z >= this.zMin - 10; z -= 5) {
       const col = z % 10 === 0 ? 0xff007f : 0x00f3ff;
@@ -38,6 +47,16 @@ export class MirrorHub {
       const r = new THREE.Mesh(new THREE.BoxGeometry(0.4, 9.5, 0.4), m); r.position.set(8.4, 4.75, z);
       const t = new THREE.Mesh(new THREE.BoxGeometry(17.2, 0.35, 0.4), m); t.position.set(0, 9.3, z);
       sc.add(l, r, t);
+    }
+    // Real walls between the frames (audit A3: the hallway was a black void with floating
+    // neon rectangles). Dark panels + a glow strip along the top edge, same 5u rhythm.
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x120a24, roughness: 0.85, metalness: 0.1 });
+    for (let z = 7.5; z >= this.zMin - 10; z -= 5) {
+      const col = (z - 2.5) % 10 === 0 ? 0xff007f : 0x00f3ff;
+      for (const sx of [-1, 1]) {
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.3, 9.5, 4.7), wallMat); panel.position.set(sx * 8.9, 4.75, z); panel.receiveShadow = true; sc.add(panel);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 4.7), new THREE.MeshBasicMaterial({ color: col })); strip.position.set(sx * 8.7, 8.8, z); sc.add(strip);
+      }
     }
 
     const specs = Object.keys(levels).map((id, i) => [+id, i % 2 ? 5.4 : -5.4, -4 - i * 9, i % 2 ? -1 : 1]);
@@ -62,6 +81,9 @@ export class MirrorHub {
         g.add(lockMark);
       }
       g.position.set(x, 3.3, z); g.rotation.y = side * Math.PI / 5; sc.add(g);
+      // Light pool on the floor under each portal, in the portal's own colour.
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(2.9, 24), new THREE.MeshBasicMaterial({ color: cfg.primaryColor, transparent: true, opacity: locked ? 0.06 : 0.16, blending: THREE.AdditiveBlending, depthWrite: false }));
+      disc.rotation.x = -Math.PI / 2; disc.position.set(x, 0.06, z); sc.add(disc);
       return { g, glass, halo, ring, id, cfg, locked, lockMark };
     });
 
@@ -79,7 +101,11 @@ export class MirrorHub {
     hood.position.y = 1.85; hood.scale.set(1, 1.15, 1);
     const visor = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.12), new THREE.MeshBasicMaterial({ color: 0xff007f }));
     visor.position.set(0, 1.82, 0.32);
-    this.char.add(shadow, body, hood, visor);
+    // Pink stripe down the back of the robe — from behind (the camera's side) the
+    // character was a featureless dark blob.
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.06), new THREE.MeshBasicMaterial({ color: 0xff007f }));
+    stripe.position.set(0, 1.05, -0.44);
+    this.char.add(shadow, body, hood, visor, stripe);
     this.char.position.set(this.pos.x, 0, this.pos.z);
     sc.add(this.char);
     this._bind(); this._loop();
@@ -173,7 +199,7 @@ export class MirrorHub {
         cam.fov = Math.max(28, cam.fov - 80 * dt); cam.updateProjectionMatrix();
         if (!this.done && cam.position.distanceTo(t) < 0.45) { this.done = true; this.cb.onEnter && this.cb.onEnter(this.sucked.id); }
       }
-      this.renderer.render(this.scene, cam);
+      this.fx.render();
     };
     tick();
   }
@@ -181,6 +207,7 @@ export class MirrorHub {
     cancelAnimationFrame(this.animId);
     removeEventListener('resize', this._onResize); removeEventListener('pointerdown', this._down); removeEventListener('pointermove', this._move); removeEventListener('pointerup', this._up);
     removeEventListener('keydown', this._kd); removeEventListener('keyup', this._ku);
+    if (this.fx) this.fx.dispose();
     this.renderer.dispose(); this.renderer.domElement.remove();
     if (this.audio.ctx) this.audio.ctx.close().catch(() => {});
   }

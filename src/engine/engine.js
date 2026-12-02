@@ -13,6 +13,7 @@ import { ABILITIES, registerAbility } from './abilities.js';
 import { buildCartParts } from './cart.js';
 import { TRACKS, registerTrack } from './tracks.js';
 import { SHOTS, PROJECTILES, registerShot, registerProjectile } from './shots.js';
+import { PostFX } from './postfx.js';
 
 // Enemy roles (ring color on each enemy tells you its role)
 export const ARCH={
@@ -85,11 +86,16 @@ export class Omni3DEngine {
     this.currentPixelRatio=Math.min(window.devicePixelRatio,this.cfg.tuning.pixelRatio);
     this.renderer.setPixelRatio(this.currentPixelRatio);
     this.container.innerHTML=''; this.container.appendChild(this.renderer.domElement);
-    this._onResize=()=>{ this.camera.aspect=window.innerWidth/window.innerHeight; this.camera.updateProjectionMatrix(); this.renderer.setSize(window.innerWidth,window.innerHeight); };
+    this._onResize=()=>{ this.camera.aspect=window.innerWidth/window.innerHeight; this.camera.updateProjectionMatrix(); this.renderer.setSize(window.innerWidth,window.innerHeight); if(this.fx) this.fx.setSize(window.innerWidth,window.innerHeight); };
     window.addEventListener('resize',this._onResize);
     this.scene.add(new THREE.AmbientLight(0xffffff,this.cfg.tuning.ambient));
     this.playerLight=new THREE.PointLight(this.cfg.primaryColor,8.0,60,0); this.scene.add(this.playerLight);
-    const sun=new THREE.DirectionalLight(this.cfg.secondaryColor,4.5); sun.position.set(25,50,30); this.scene.add(sun);
+    // One shadow-casting sun. The shadow frustum follows the camera (see tick) so a
+    // 1024 map stays sharp over the ~80u around the player instead of the whole rail.
+    const sun=new THREE.DirectionalLight(this.cfg.secondaryColor,4.5); sun.position.set(25,50,30);
+    sun.shadow.mapSize.set(1024,1024); sun.shadow.camera.left=-40; sun.shadow.camera.right=40; sun.shadow.camera.top=40; sun.shadow.camera.bottom=-40; sun.shadow.camera.near=1; sun.shadow.camera.far=180; sun.shadow.bias=-0.002;
+    this.scene.add(sun); this.scene.add(sun.target); this.sun=sun;
+    this.fx=new PostFX(this.renderer,this.scene,this.camera,{shadowLight:sun,managePixelRatio:false});
     this.vfx=new InstancedParticleSystem(this.scene,this.cfg.tuning.particles);
   }
 
@@ -100,9 +106,10 @@ export class Omni3DEngine {
     this.railCurve=new THREE.CatmullRomCurve3(pts,closed);
     const trackMat=PBRGenerator.createPBRGridMaterial({bg:'#05020a',primary:this.cfg.primaryHex,secondary:this.cfg.secondaryHex,repeatX:90,repeatY:2});
     this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(this.railCurve,400,0.5,8,closed),trackMat));
-    const floorMat=PBRGenerator.createPBRGridMaterial({bg:'#040109',primary:this.cfg.primaryHex,secondary:this.cfg.secondaryHex,repeatX:42,repeatY:42});
+    const floorMat=PBRGenerator.createPBRGridMaterial({bg:'#0a0616',primary:this.cfg.primaryHex,secondary:this.cfg.secondaryHex,repeatX:42,repeatY:42});
     const floor=new THREE.Mesh(new THREE.PlaneGeometry(550,550),floorMat);
-    floor.rotation.x=-Math.PI/2; floor.position.y=-15; this.scene.add(floor);
+    floor.rotation.x=-Math.PI/2; floor.position.y=-15; floor.receiveShadow=true; this.scene.add(floor);
+    this._buildSky(); this._buildRailDust();
     this._buildLandmarks();
   }
 
@@ -168,21 +175,43 @@ export class Omni3DEngine {
     this.handL.position.set(l.x,l.y+swing*0.07,l.z-swing*0.09);
   }
 
+  // Sky backdrop: a gradient sphere + stars so the rail is never a black void.
+  // fog:false — the sky is the farthest thing there is; fogging it would void it again.
+  _buildSky(){
+    const skyTex=TextureFactory.createSky(this.cfg.primaryHex,this.cfg.secondaryHex,'#'+this.cfg.fogColor.toString(16).padStart(6,'0'));
+    const sky=new THREE.Mesh(new THREE.SphereGeometry(380,32,20),new THREE.MeshBasicMaterial({map:skyTex,side:THREE.BackSide,fog:false,depthWrite:false}));
+    sky.renderOrder=-10; this.scene.add(sky);
+  }
+  _buildRailDust(){
+    const n=420, pos=new Float32Array(n*3);
+    for(let i=0;i<n;i++){ const t=Math.random(), pt=this.railCurve.getPointAt(t); pos[i*3]=pt.x+(Math.random()-0.5)*70; pos[i*3+1]=pt.y+(Math.random()-0.5)*36; pos[i*3+2]=pt.z+(Math.random()-0.5)*70; }
+    const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+    this.railDust=new THREE.Points(g,new THREE.PointsMaterial({color:this.cfg.secondaryColor,size:0.35,transparent:true,opacity:0.5,blending:THREE.AdditiveBlending,depthWrite:false}));
+    this.scene.add(this.railDust);
+  }
+
   _buildLandmarks(){
     const style=this.cfg.landmarkStyle||['cards','towers','gears','shards'][(this.cfg.difficulty-1)%4], g=new THREE.Group(), c=this.cfg;
     if(style==='none') return; if(typeof c.landmarks==='function'){ c.landmarks(this); return; }
+    // Two shapes per world now (was one ×55): the second shape breaks the repetition.
+    const second={cards:'mushrooms',towers:'rings',gears:'clocks',shards:'obelisks'}[style]||'shards';
     const gt=(style==='cards'||style==='gears')?TextureFactory.createMarbleChecker('#07020e',c.primaryHex,c.secondaryHex):TextureFactory.createTechGrid('#02060d',c.primaryHex,c.secondaryHex);
     gt.repeat.set(2,2);
     const cards=[TextureFactory.createPlayingCard('#ff007f'),TextureFactory.createPlayingCard('#00f3ff')];
+    const shadowed=(m)=>{ m.traverse((x)=>{ if(x.isMesh&&x.material&&!x.material.transparent) x.castShadow=true; }); return m; };
     for(let i=0;i<c.tuning.landmarks;i++){
       const off=new THREE.Vector3((Math.random()-0.5)*60,(Math.random()-0.5)*16,(Math.random()-0.5)*60);
       if(off.length()<26) off.setLength(26+Math.random()*10); // keep scenery out of the play corridor
-      let m;
-      if(style==='cards') m=new THREE.Mesh(new THREE.BoxGeometry(4.5,6.8,0.25),new THREE.MeshStandardMaterial({map:cards[i%2],roughness:0.25}));
-      else if(style==='towers') m=new THREE.Mesh(new THREE.BoxGeometry(4.5,28,4.5),new THREE.MeshStandardMaterial({map:gt,metalness:0.9,roughness:0.15}));
-      else if(style==='gears') m=new THREE.Mesh(new THREE.TorusGeometry(3.2,0.5,10,20),new THREE.MeshStandardMaterial({color:0xffaa00,metalness:0.9,roughness:0.2}));
+      const st=i%2===0?style:second; let m;
+      if(st==='cards') m=new THREE.Mesh(new THREE.BoxGeometry(4.5,6.8,0.25),new THREE.MeshStandardMaterial({map:cards[i%2],roughness:0.25}));
+      else if(st==='mushrooms'){ const mg=new THREE.Group(); mg.add(new THREE.Mesh(new THREE.CylinderGeometry(0.9,1.3,4.5,8),new THREE.MeshStandardMaterial({color:0xe8dcc8,roughness:0.7}))); const cap=new THREE.Mesh(new THREE.ConeGeometry(3.4,2.6,12),new THREE.MeshStandardMaterial({color:c.primaryColor,emissive:c.primaryColor,emissiveIntensity:0.5,roughness:0.5})); cap.position.y=3.4; mg.add(cap); m=mg; }
+      else if(st==='towers') m=new THREE.Mesh(new THREE.BoxGeometry(4.5,28,4.5),new THREE.MeshStandardMaterial({map:gt,metalness:0.9,roughness:0.15}));
+      else if(st==='rings') m=new THREE.Mesh(new THREE.TorusGeometry(3.4,0.35,10,24),new THREE.MeshStandardMaterial({color:c.secondaryColor,emissive:c.secondaryColor,emissiveIntensity:0.6,metalness:0.8,roughness:0.25}));
+      else if(st==='gears') m=new THREE.Mesh(new THREE.TorusGeometry(3.2,0.5,10,20),new THREE.MeshStandardMaterial({color:0xffaa00,metalness:0.9,roughness:0.2}));
+      else if(st==='clocks'){ const cg=new THREE.Group(); cg.add(new THREE.Mesh(new THREE.CylinderGeometry(2.6,2.6,0.4,24),new THREE.MeshStandardMaterial({color:0x2a1a05,metalness:0.9,roughness:0.3}))); const face=new THREE.Mesh(new THREE.CircleGeometry(2.3,24),new THREE.MeshStandardMaterial({color:0xfff2c9,emissive:0x8a6420,emissiveIntensity:0.4,roughness:0.4})); face.position.z=0.22; cg.add(face); const h1=new THREE.Mesh(new THREE.BoxGeometry(0.18,1.5,0.06),new THREE.MeshStandardMaterial({color:0xff0055,emissive:0xff0055,emissiveIntensity:0.8})); h1.position.set(0,0.6,0.26); const h2=new THREE.Mesh(new THREE.BoxGeometry(0.14,1.1,0.06),new THREE.MeshStandardMaterial({color:0xffaa00,emissive:0xffaa00,emissiveIntensity:0.8})); h2.position.set(0.5,0.2,0.26); h2.rotation.z=-1.1; cg.add(h1,h2); m=cg; }
+      else if(st==='obelisks'){ const ob=new THREE.Group(); ob.add(new THREE.Mesh(new THREE.CylinderGeometry(0.8,1.6,9,4),new THREE.MeshStandardMaterial({color:0x12041f,roughness:0.85}))); const tip=new THREE.Mesh(new THREE.OctahedronGeometry(0.7),new THREE.MeshStandardMaterial({color:c.primaryColor,emissive:c.primaryColor,emissiveIntensity:1.0})); tip.position.y=5.2; ob.add(tip); m=ob; }
       else m=new THREE.Mesh(new THREE.OctahedronGeometry(4.5,0),new THREE.MeshStandardMaterial({color:0xb700ff,emissive:0x440088,wireframe:i%2===0}));
-      m.position.copy(this.railCurve.getPointAt(i/c.tuning.landmarks)).add(off); m.rotation.set(Math.random()*Math.PI,Math.random()*Math.PI,0); g.add(m);
+      m.position.copy(this.railCurve.getPointAt(i/c.tuning.landmarks)).add(off); m.rotation.set(Math.random()*Math.PI,Math.random()*Math.PI,0); g.add(shadowed(m));
     }
     this.scene.add(g);
   }
@@ -249,6 +278,9 @@ export class Omni3DEngine {
     this.boss.position.copy(this.railCurve.getPointAt(this.cfg.bossRules.at)).add(new THREE.Vector3(0,4.5,0));
     bu.anchorPos=this.boss.position.clone(); bu.t=this.cfg.bossRules.at; if(!this.cfg.bossRules.enabled) bu.alive=false; bu.active=false; bu.spawnAge=0; this.boss.visible=false; this.physics.removeBody(bu.body);
     this.scene.add(this.boss); this.enemies.push(this.boss);
+    // Boss readability (audit D3): a light that rides between the camera and the boss
+    // so the boss is never a dark silhouette. Placed per-tick on the camera side.
+    this._bossLight=new THREE.PointLight(this.cfg.primaryColor,120,45,2); this._bossLight.visible=false; this.scene.add(this._bossLight);
     this._spawnDecoys(defs);
   }
   _bindInputs(){
@@ -352,6 +384,9 @@ export class Omni3DEngine {
     this.audio.playSpatialExplosion(src||this.camera.position,0.9); this._emitHud(alertText,true);
   }
   _spawnShockwave(pos,color,maxScale=9){
+    // Audit A10: kill shockwaves used to grow to 9 (22 on boss kill) and fill the screen.
+    // Capped at 6 so the effect reads without obscuring the track and enemies.
+    maxScale=Math.min(maxScale,6);
     const sw=new THREE.Mesh(new THREE.SphereGeometry(1,16,16),new THREE.MeshBasicMaterial({color,wireframe:true,transparent:true,opacity:0.85}));
     sw.position.copy(pos); sw.userData={scale:1,maxScale}; this.scene.add(sw); this.shockwaves.push(sw);
   }
@@ -502,7 +537,7 @@ export class Omni3DEngine {
     const tick=()=>{
       this.animId=requestAnimationFrame(tick);
       if(this.finished) return;
-      if(this.paused){ this.clock.getDelta(); this.renderer.render(this.scene,this.camera); return; }
+      if(this.paused){ this.clock.getDelta(); this.fx.render(true); return; }
       const dt=Math.min(this.clock.getDelta(),0.05)*this.timeScale;
       hudClock+=dt; fpsTimer+=dt; frames++;
       if(fpsTimer>=0.5){
@@ -532,6 +567,10 @@ export class Omni3DEngine {
       loc.update(dt,this.recoilPos,speedMult);
       if(this._velInit) this.playerVel.lerp(loc.position.clone().sub(this._prevPos).divideScalar(Math.max(dt,0.001)),0.2); this._prevPos.copy(loc.position); this._velInit=true;
       this.playerLight.position.copy(cam.position);
+      // Shadow frustum follows the camera so the 1024 map stays sharp nearby.
+      this.sun.position.copy(cam.position).add(new THREE.Vector3(25,50,30)); this.sun.target.position.copy(cam.position); this.sun.target.updateMatrixWorld();
+      if(this._bossLight){ const bu=this.boss.userData; if(bu.alive&&this.boss.visible){ this._bossLight.visible=true; this._bossLight.position.copy(this.boss.position).addScaledVector(cam.position.clone().sub(this.boss.position).normalize(),10); this._bossLight.position.y+=3; } else this._bossLight.visible=false; }
+      if(this.railDust) this.railDust.rotation.y+=dt*0.005;
       this.audio.updateListener(cam);
       if(this.cb.onReticle){ const sc=this._scheme(), r=sc.reticle(this); this.cb.onReticle(r.x,r.y,this.locked,sc.id); }
       this._updateHands(dt); // P7: throw animation
@@ -629,11 +668,11 @@ export class Omni3DEngine {
       this.decoys.forEach(d=>{ d.rotation.y+=0.12*dt; });
       for(let i=this.shockwaves.length-1;i>=0;i--){
         const sw=this.shockwaves[i];
-        sw.userData.scale+=(sw.userData.maxScale-sw.userData.scale)*10*dt; sw.scale.setScalar(sw.userData.scale); sw.material.opacity-=1.8*dt;
+        sw.userData.scale+=(sw.userData.maxScale-sw.userData.scale)*10*dt; sw.scale.setScalar(sw.userData.scale); sw.material.opacity-=3.0*dt;
         if(sw.material.opacity<=0.04){ this.scene.remove(sw); this.shockwaves.splice(i,1); }
       }
       if(hudClock>=0.08){ hudClock=0; this._emitHud(alertMsg,false); }
-      this.renderer.render(this.scene,cam);
+      this.fx.render();
     };
     tick();
   }

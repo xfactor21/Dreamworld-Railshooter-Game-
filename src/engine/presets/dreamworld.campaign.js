@@ -138,7 +138,7 @@ const quest1 = {
 const quest2 = {
   name: 'The Neon Void', area: { style: 'void', radius: 28 }, primaryHex: '#00f3ff', secondaryHex: '#ff007f', fogColor: 0x020814, seed: 22,
   objectives: [
-    { id: 'coils', type: 'collect', count: 2, label: 'Find 2 power coils', item: { shape: 'gem' } },
+    { id: 'coils', type: 'collect', count: 2, label: 'Find 2 power coils', item: { shape: 'coil' } },
     { id: 'beacon', type: 'reach', label: 'Reach the beacon', requires: ['coils'], at: [[0, -16]] },
     { id: 'lever', type: 'collect', label: 'Find the brake lever', requires: ['beacon'], item: { shape: 'lever' }, unlocks: 'ability-brake' },
     { id: 'cart', type: 'activate', label: 'Fit the new parts', requires: ['lever'], at: [[6, 0]] },
@@ -162,7 +162,7 @@ const quest3 = {
   objectives: [
     { id: 'gears', type: 'collect', count: 3, label: 'Find 3 clock gears', item: { shape: 'gear' } },
     { id: 'pendulum', type: 'talk', label: 'Talk to the Pendulum', requires: ['gears'], npc: { name: 'The Pendulum' }, at: [[12, -10]] },
-    { id: 'mirror', type: 'collect', label: 'Take the mirror shard', requires: ['pendulum'], item: { shape: 'gem' }, unlocks: 'ability-shield' },
+    { id: 'mirror', type: 'collect', label: 'Take the mirror shard', requires: ['pendulum'], item: { shape: 'shard' }, unlocks: 'ability-shield' },
     { id: 'cart', type: 'activate', label: 'Fit the shield', requires: ['mirror'], at: [[6, 0]] },
     signObj(3),
   ],
@@ -182,7 +182,7 @@ const quest3 = {
 const quest4 = {
   name: 'Monolith', area: { style: 'monolith', radius: 30 }, primaryHex: '#b700ff', secondaryHex: '#00f3ff', fogColor: 0x060012, seed: 44,
   objectives: [
-    { id: 'coil', type: 'collect', label: 'Take the overdrive coil', item: { shape: 'gem' }, unlocks: 'ability-overdrive' },
+    { id: 'coil', type: 'collect', label: 'Take the overdrive coil', item: { shape: 'overcoil' }, unlocks: 'ability-overdrive' },
     { id: 'summit', type: 'reach', label: 'Reach the summit door', requires: ['coil'], at: [[0, -20]] },
     { id: 'cart', type: 'activate', label: 'Light the engine', requires: ['summit'], at: [[6, 0]] },
     signObj(4),
