@@ -460,6 +460,8 @@ export default function App() {
   };
   const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, voice: true, allowSkip: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true, questControl: 'stick' });
   const [pauseOpen, setPauseOpen] = useState(false);
+  const [controlPickerOpen, setControlPickerOpen] = useState(false);
+  const controlPickerSessionRef = useRef(false); // true once the control picker has been shown this play session
   // Pause the live scene (quest hub or rail ride) while the quick-settings
   // popup is open; resume when it closes. The frozen frame stays visible.
   const openPause = () => { if (screen === 'quest') questRef.current?.pause(); else if (screen === 'gameplay') engineRef.current?.pause(); setPauseOpen(true); };
@@ -467,6 +469,11 @@ export default function App() {
   const quitToMenu = () => { setPauseOpen(false); setMode('free'); setScreen('landing'); };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  // Push live settings into the running rail engine so pause-menu changes
+  // (control method, sensitivity, ...) take effect immediately, not next run.
+  useEffect(() => { if (engineRef.current) engineRef.current.cfg.settings = settingsRef.current; }, [settings]);
+  // A play session ends on the menu: the control picker asks again next session.
+  useEffect(() => { if (screen === 'landing') controlPickerSessionRef.current = false; }, [screen]);
   useMusic(screen === 'landing' ? 'theme' : null, settings.muted); // TITLE ONLY: the theme song plays on the landing screen; every other screen passes null and plays nothing (no theme fallback — see useMusic). Engine + hub read settings.muted live, so sliders apply instantly
   useHubMusic(screen === 'quest', settings.muted); // HUB ONLY: the ghost X-mode theme plays in the quest hub (where you build the cart) — random start each entry, fades out on leaving. Never overlaps the title theme or cutscene narration (different screens).
   // Muting (or switching voice off) mid-beat stops the live narration clip.
@@ -531,6 +538,9 @@ export default function App() {
       onGameOver: (s) => finish(s, false),
     });
     engineRef.current = e; window.__xf = { ...(window.__xf || {}), engine: () => e };
+    // Session-start control picker: ask once per play session which control
+    // method the player wants (first rail entry of the session only).
+    if (!controlPickerSessionRef.current) { controlPickerSessionRef.current = true; e.pause(); setControlPickerOpen(true); }
     return () => { e.dispose(); engineRef.current = null; };
   }, [screen, level, runId, night, mode]);
 
@@ -597,7 +607,7 @@ export default function App() {
             <div className="p-5 rounded-2xl bg-[#0e051a] border border-[#ff007f]/30 space-y-4">
               <h3 className="text-xs font-extrabold text-[#ff007f] uppercase tracking-widest">Camera Controls</h3>
               <div className="grid grid-cols-2 gap-2">
-                {[['cinematic', 'CINEMATIC', 'Camera is directed. You steer the reticle.'], ['manual', 'MANUAL', 'You turn the camera yourself (360°).']].map(([id, label, sub]) => (
+                {[['cinematic', 'CINEMATIC', 'Camera is directed. You steer the reticle — drag to peek left / right.'], ['manual', 'MANUAL', 'You turn the camera yourself (360°).']].map(([id, label, sub]) => (
                   <button key={id} onClick={() => setSettings({ ...settings, controlMode: id })} className={`p-3 rounded-xl border text-left ${(settings.controlMode || 'cinematic') === id ? 'border-[#00f3ff] bg-[#00f3ff]/10' : 'border-white/15 bg-[#130724]'}`}><p className="text-xs font-black">{label}</p><p className="text-[10px] text-gray-400 mt-1">{sub}</p></button>
                 ))}
               </div>
@@ -704,7 +714,7 @@ export default function App() {
               </div>
             )}
             <div className="bg-[#090314]/90 border border-[#00f3ff]/35 p-3.5 rounded-2xl flex items-center justify-between pointer-events-auto hud-interactive">
-              <div><p className="text-xs font-black text-[#ff007f] uppercase">{cfg.weaponName}</p><p className="text-[10px] text-gray-300">{(settings.controlMode || 'cinematic') === 'manual' ? 'Drag to look • tap to shoot • swipe UP for EMP' : 'Drag to aim • auto-fires on target • tap to shoot'}</p></div>
+              <div><p className="text-xs font-black text-[#ff007f] uppercase">{cfg.weaponName}</p><p className="text-[10px] text-gray-300">{(settings.controlMode || 'cinematic') === 'manual' ? 'Drag to look • tap to shoot • swipe UP for EMP' : 'Drag to aim & peek • auto-fires on target • tap to shoot'}</p></div>
               {(settings.controlMode || 'cinematic') === 'manual' && <button onClick={() => engineRef.current?.turnAround()} className="px-3 py-2 rounded-xl bg-[#160829] border border-[#ffee00]/50 text-[#ffee00] font-black text-xs">⟲ REAR</button>}
               <button onClick={() => engineRef.current?.triggerEMP()} disabled={hud.empCharge < 100} className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 ${hud.empCharge >= 100 ? 'g-emp text-black animate-pulse' : 'bg-white/10 text-gray-400'}`}><Zap className="w-4 h-4" /><span>{hud.empCharge >= 100 ? 'X-EMP READY' : `EMP ${hud.empCharge}%`}</span></button>
             </div>
@@ -754,6 +764,16 @@ export default function App() {
               </div>
               <p className="text-[10px] text-gray-500">Joystick: on-screen stick • Tap: tap the ground to walk • Keys: WASD / arrows.</p>
             </div>
+            {screen === 'gameplay' && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Rail camera</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[['cinematic', 'CINEMATIC', 'Directed camera. Steer the reticle.'], ['manual', 'MANUAL', 'You turn the camera (360°).']].map(([id, label, sub]) => (
+                    <button key={id} onClick={() => setSettings({ ...settings, controlMode: id })} className={`p-3 rounded-xl border text-left ${(settings.controlMode || 'cinematic') === id ? 'border-[#00f3ff] bg-[#00f3ff]/10' : 'border-white/15 bg-[#130724]'}`}><p className="text-[11px] font-black">{label}</p><p className="text-[10px] text-gray-400 mt-1">{sub}</p></button>
+                  ))}
+                </div>
+              </div>
+            )}
             <label className="flex items-center justify-between cursor-pointer"><span className="text-sm text-gray-200">Mute audio</span><input type="checkbox" checked={settings.muted} onChange={(e) => setSettings({ ...settings, muted: e.target.checked })} className="w-5 h-5 accent-[#ff007f]" /></label>
             <div className="space-y-1">
               <div className="flex justify-between text-xs text-gray-400"><span>Look sensitivity</span><span>{settings.sensitivity.toFixed(2)}x</span></div>
@@ -761,6 +781,20 @@ export default function App() {
             </div>
             <button onClick={closePause} className="w-full py-3.5 rounded-2xl bg-[#ff007f] text-white font-black tracking-widest">RESUME</button>
             <button onClick={quitToMenu} className="w-full py-2.5 rounded-2xl bg-[#180a2e] border border-white/15 font-bold tracking-widest text-sm">QUIT TO MENU</button>
+          </div>
+        </div>
+      )}
+
+      {controlPickerOpen && screen === 'gameplay' && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 px-6">
+          <div className="w-full max-w-xs rounded-2xl bg-[#0e051a] border border-[#00f3ff]/40 p-5 space-y-4">
+            <h2 className="text-lg font-black tracking-widest text-center">CHOOSE YOUR CONTROLS</h2>
+            <p className="text-[11px] text-gray-400 text-center -mt-2">Pick how you want to play this session. You can change it anytime from the pause menu.</p>
+            <div className="grid grid-cols-2 gap-2">
+              {[['cinematic', 'CINEMATIC', 'Camera is directed. You steer the reticle — drag to peek left / right.'], ['manual', 'MANUAL', 'You turn the camera yourself (360°).']].map(([id, label, sub]) => (
+                <button key={id} onClick={() => { const next = { ...settings, controlMode: id }; setSettings(next); if (engineRef.current) engineRef.current.cfg.settings = next; setControlPickerOpen(false); engineRef.current?.resume(); }} className={`p-3 rounded-xl border text-left ${(settings.controlMode || 'cinematic') === id ? 'border-[#00f3ff] bg-[#00f3ff]/10' : 'border-white/15 bg-[#130724]'}`}><p className="text-xs font-black">{label}</p><p className="text-[10px] text-gray-400 mt-1">{sub}</p></button>
+              ))}
+            </div>
           </div>
         </div>
       )}

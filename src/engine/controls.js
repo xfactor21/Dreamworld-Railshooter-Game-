@@ -7,10 +7,10 @@ export function registerControlScheme(id, scheme) { return (CONTROL_SCHEMES[id] 
 const ARROWS = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
 
 registerControlScheme('cinematic', {
-  label: 'Cinematic', description: 'Directed camera. You steer a reticle that auto-fires on target.',
+  label: 'Cinematic', description: 'Directed camera. You steer a reticle that auto-fires on target. Drag to peek a little left / right.',
   reticle: (e) => e.reticle,
-  onDrag: (e, dx, dy) => e._nudge(dx, dy),
-  onKey: (e, k, down) => { if (!down || !ARROWS[k]) return false; e._nudge(ARROWS[k][0] * 45, ARROWS[k][1] * 45); return true; },
+  onDrag: (e, dx, dy) => { e._nudge(dx, dy); const s = e.cfg.settings || {}, k = s.sensitivity || 1; e.locomotion.nudgeLook(dx * k * (s.invertX ? -1 : 1), dy * k * (s.invertY ? -1 : 1)); },
+  onKey: (e, k, down) => { if (!down || !ARROWS[k]) return false; e._nudge(ARROWS[k][0] * 45, ARROWS[k][1] * 45); const s = e.cfg.settings || {}, sk = s.sensitivity || 1; e.locomotion.nudgeLook(ARROWS[k][0] * 45 * sk * (s.invertX ? -1 : 1), ARROWS[k][1] * 45 * sk * (s.invertY ? -1 : 1)); return true; },
   update: (e, dt) => { e._director(dt); e._reticleDrift(dt); },
 });
 registerControlScheme('manual', {

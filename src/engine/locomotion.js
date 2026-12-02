@@ -5,6 +5,7 @@ export class UniversalLocomotionController {
     this.camera=camera; this.railCurve=railCurve; this.mode='RAIL_SPLINE';
     this.position=new THREE.Vector3(0,2,0); this.velocity=new THREE.Vector3();
     this.smoothRate=14; this.maxRate=99; this.yaw=0; this.pitch=0; this.targetYaw=0; this.targetPitch=0; this.yawVel=0;
+    this.nudgeYaw=0; this.nudgePitch=0; this.nudgeInput=0; // cinematic camera nudge (small manual look offset on top of the directed camera)
     this.pathProgress=0; this.baseRailSpeed=0.016; this.speedCur=1; this.moveSpeed=28; this.jumpImpulse=16; this.floorY=-12; this.isGrounded=true;
     this.moveInput={forward:0,strafe:0,ascend:0};
     this.railQuat=new THREE.Quaternion(); this.railInit=false; this.bank=0; this.tangent=new THREE.Vector3(0,0,-1); this.lastInput=0;
@@ -12,8 +13,13 @@ export class UniversalLocomotionController {
   }
   // Drag look with speed gain: slow = precise, fast flick = big turn. Full 360 yaw (no limit).
   look(dx,dy){ const g=1+Math.min(1.5,Math.hypot(dx,dy)/20), K=0.0032*g; this.targetYaw+=dx*K; this.targetPitch+=dy*K; this.lastInput=performance.now(); }
+  // Cinematic-mode camera nudge: a small manual look offset on top of the
+  // directed camera. Clamped so it is only ever "a bit" — never full control.
+  // Yaw ±0.35 rad (±20°), pitch ±0.22 rad (±13°). Drifts home when untouched.
+  nudgeLook(dx,dy){ const K=0.0012; this.nudgeYaw=THREE.MathUtils.clamp(this.nudgeYaw+dx*K,-0.35,0.35); this.nudgePitch=THREE.MathUtils.clamp(this.nudgePitch+dy*K,-0.22,0.22); this.nudgeInput=performance.now(); }
   snap(dYaw){ this.targetYaw+=dYaw; this.lastInput=performance.now(); }
   setMode(m){
+    this.nudgeYaw=0; this.nudgePitch=0;
     if(m!=='RAIL_SPLINE'){
       const e=new THREE.Euler().setFromQuaternion(this.camera.quaternion,'YXZ');
       this.yaw=this.targetYaw=e.y; this.pitch=this.targetPitch=e.x; this.position.copy(this.camera.position); this.velocity.set(0,0,0);
@@ -28,6 +34,8 @@ export class UniversalLocomotionController {
     while(this.targetYaw>Math.PI){ this.targetYaw-=Math.PI*2; this.yaw-=Math.PI*2; }
     while(this.targetYaw<-Math.PI){ this.targetYaw+=Math.PI*2; this.yaw+=Math.PI*2; }
     this.targetPitch=Math.max(-1.25,Math.min(1.25,this.targetPitch));
+    // Cinematic nudge drifts back to centre after ~2s without nudge input.
+    if((this.nudgeYaw||this.nudgePitch)&&performance.now()-this.nudgeInput>2000){ const f=Math.min(1,1.5*dt); this.nudgeYaw-=this.nudgeYaw*f; this.nudgePitch-=this.nudgePitch*f; }
     const sm=1-Math.exp(-this.smoothRate*dt), cap=this.maxRate*dt, cl=THREE.MathUtils.clamp;
     let dy=this.targetYaw-this.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));   // always turn the short way
     this.yawVel=cl(dy*sm,-cap,cap); this.yaw+=this.yawVel; this.pitch+=cl((this.targetPitch-this.pitch)*sm,-cap,cap);
@@ -46,7 +54,7 @@ export class UniversalLocomotionController {
       this.position.copy(pt).add(new THREE.Vector3(0,1.8,0));
       this.camera.position.copy(this.position).add(recoil);
       const roll=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),this.bank);
-      const look=new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch,this.yaw,0,'YXZ'));
+      const look=new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch+this.nudgePitch,this.yaw+this.nudgeYaw,0,'YXZ'));
       this.camera.quaternion.copy(this.railQuat).multiply(roll).multiply(look);
     } else if(this.mode==='FREE_ROAM_FPS'){
       const fwd=new THREE.Vector3(-Math.sin(this.yaw),0,-Math.cos(this.yaw)), right=new THREE.Vector3(Math.cos(this.yaw),0,-Math.sin(this.yaw));
