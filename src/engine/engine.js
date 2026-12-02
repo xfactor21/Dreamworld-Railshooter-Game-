@@ -651,7 +651,7 @@ export class Omni3DEngine {
   _emitHud(alertText=null,damageFlash=false){
     const loc=this.locomotion, h=this.hint;
     const state=({
-      score:this.score,combo:this.combo,health:this.health,empCharge:Math.floor(this.empCharge),kills:this.kills,
+      score:this.score,combo:this.combo,health:this.health,maxHealth:this.maxHealth,empCharge:Math.floor(this.empCharge),kills:this.kills,
       shotsFired:this.shotsFired,shotsHit:this.shotsHit,fps:this.fps,mode:loc?loc.mode:'RAIL_SPLINE',
       progressPct:Math.min(100,Math.floor((loc?loc.pathProgress:0)*100)),combatAlert:alertText,damageFlash,
       hint:h?{dyaw:h.dyaw,dpitch:h.dpitch,dist:h.dist,on:h.on,name:h.name}:null,

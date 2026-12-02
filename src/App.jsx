@@ -148,7 +148,7 @@ import { DREAMWORLD, NIGHTS, PROLOGUE, ENDING, SPEAKERS } from './engine/presets
 
 const WORLDS = DREAMWORLD.worlds;
 const MODES = ['RAIL_SPLINE', 'FREE_ROAM_FPS', 'SIX_DOF_FLIGHT'];
-const INIT_HUD = { score: 0, combo: 1, health: 100, empCharge: 100, kills: 0, shotsFired: 0, shotsHit: 0, fps: 60, mode: 'RAIL_SPLINE', progressPct: 0, combatAlert: null, damageFlash: false, bossState: null, hitDir: null, threats: [], hint: null };
+const INIT_HUD = { score: 0, combo: 1, health: 100, maxHealth: 100, empCharge: 100, kills: 0, shotsFired: 0, shotsHit: 0, fps: 60, mode: 'RAIL_SPLINE', progressPct: 0, combatAlert: null, damageFlash: false, bossState: null, hitDir: null, threats: [], hint: null };
 const HUB_PROMPT = 'USE JOYSTICK OR TAP ANY MIRROR TO WALK UP & BE SUCKED IN';
 
 // Bigger, ref-driven joystick: the knob moves by direct DOM style (no React
@@ -383,7 +383,7 @@ export default function App() {
   // pendingOffer?, completed?, bossesBeaten:[worldIds], mirrorsUnlocked:[mirrorIds], furthestNight }
   // night = the next night to play. Mirror N is unlocked iff boss N is beaten.
   const SAVE_KEY = 'dreamworld-save-v1', SAVE_KEY_OLD = 'xf-dreamworld-save';
-  const toV1 = (s) => s ? { version: 1, night: s.night ?? 0, owned: s.owned || [], pendingOffer: s.pendingOffer, completed: !!s.completed, bossesBeaten: s.bossesBeaten || [], mirrorsUnlocked: s.mirrorsUnlocked || s.bossesBeaten || [], furthestNight: s.furthestNight ?? s.night ?? 0 } : null;
+  const toV1 = (s) => s ? { version: 1, night: s.night ?? 0, owned: s.owned || [], pendingOffer: s.pendingOffer, completed: !!s.completed, bossesBeaten: s.bossesBeaten || [], mirrorsUnlocked: s.mirrorsUnlocked || s.bossesBeaten || [], furthestNight: s.furthestNight ?? s.night ?? 0, mirrorOff: s.mirrorOff || [], mirrorAllOff: !!s.mirrorAllOff } : null;
   const loadSave = () => {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -398,7 +398,7 @@ export default function App() {
   const mirrorUnlocked = (sv, id) => ((sv && (sv.mirrorsUnlocked || sv.bossesBeaten)) || []).includes(id);
   const persist = (n, o, extra = {}, base) => {
     const prev = base || saveRef.current || {};
-    const s = { version: 1, night: n, owned: o, bossesBeaten: prev.bossesBeaten || [], mirrorsUnlocked: prev.mirrorsUnlocked || prev.bossesBeaten || [], furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, n), ...extra };
+    const s = { version: 1, night: n, owned: o, bossesBeaten: prev.bossesBeaten || [], mirrorsUnlocked: prev.mirrorsUnlocked || prev.bossesBeaten || [], furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, n), mirrorOff: prev.mirrorOff || [], mirrorAllOff: !!prev.mirrorAllOff, ...extra };
     setSave(s); try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
     return s;
   };
@@ -406,11 +406,20 @@ export default function App() {
   const recordBossWin = (bossId, base) => {
     const prev = base || saveRef.current || { night: 0, owned: ownedRef.current || [] };
     const bossesBeaten = [...new Set([...(prev.bossesBeaten || []), bossId])];
-    const s = { version: 1, night: prev.night ?? 0, owned: prev.owned || [], pendingOffer: prev.pendingOffer, completed: !!prev.completed, bossesBeaten, mirrorsUnlocked: bossesBeaten, furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, prev.night ?? 0) };
+    const s = { version: 1, night: prev.night ?? 0, owned: prev.owned || [], pendingOffer: prev.pendingOffer, completed: !!prev.completed, bossesBeaten, mirrorsUnlocked: bossesBeaten, furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, prev.night ?? 0), mirrorOff: prev.mirrorOff || [], mirrorAllOff: !!prev.mirrorAllOff };
     setSave(s); try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
     return s;
   };
   const setOwnedBoth = (o) => { ownedRef.current = o; setOwned(o); };
+  // Mirror Hub upgrades: the player's unlocked upgrades ride into mirror
+  // runs. mirrorOff = upgrade ids disabled for mirrors; mirrorAllOff = all
+  // of them off (just the cart). Persisted in the save so they survive a
+  // reload; persist()/recordBossWin() preserve them from the previous save.
+  const setMirrorToggles = (off, allOff) => {
+    const prev = saveRef.current || {};
+    const o = [...new Set([...(prev.owned || []), ...(ownedRef.current || [])])];
+    persist(prev.night ?? 0, o, { mirrorOff: off, mirrorAllOff: allOff });
+  };
   // Single voice-playback path for Narrator lines AND cutscene cards (S3/S4): muted or voice-off = silent.
   // Embedded clips (voiceClips.js) play first; OMNI_AUDIO_BASE stays as the
   // fallback for future clips not yet embedded. Starting a clip stops the
@@ -445,6 +454,7 @@ export default function App() {
   const [prompt, setPrompt] = useState(HUB_PROMPT);
   const [confirmNew, setConfirmNew] = useState(false);
   const [mirrorHint, setMirrorHint] = useState(false);
+  const [mirrorPanelOpen, setMirrorPanelOpen] = useState(false);
   // Start transition: on New Game / Continue the menu UI fades out fast while
   // the parallax background keeps animating, zooms in (scale 1 -> 1.35) and
   // fades out over ~3s, then the game starts as normal. Reduced-motion skips
@@ -478,6 +488,45 @@ export default function App() {
   useHubMusic(screen === 'quest', settings.muted); // HUB ONLY: the ghost X-mode theme plays in the quest hub (where you build the cart) — random start each entry, fades out on leaving. Never overlaps the title theme or cutscene narration (different screens).
   // Muting (or switching voice off) mid-beat stops the live narration clip.
   useEffect(() => { if (settings.muted || settings.voice === false) stopClipAudio(); }, [settings.muted, settings.voice]);
+  // All upgrades the player actually owns (save + this session), registered
+  // ones only. The save is the source of truth across reloads; ownedRef
+  // covers upgrades earned this session that have not been persisted yet.
+  // (The save's owned is loaded on mount via loadSave; ownedRef starts empty
+  // until story mode runs, so the save side is what makes mirror carry-over
+  // work on a fresh page load.)
+  const allOwned = [...new Set([...((save && save.owned) || []), ...ownedRef.current])].filter((id) => UPGRADES[id]);
+  // Toggleable mirror upgrades: everything owned except the cart itself —
+  // the cart always rides along. The master switch + per-upgrade toggles
+  // live in the save (mirrorOff / mirrorAllOff).
+  const mirrorOff = (save && save.mirrorOff) || [];
+  const mirrorAllOff = !!(save && save.mirrorAllOff);
+  const mirrorToggleIds = allOwned.filter((id) => id !== 'cart-base');
+  // Mirror upgrade toggles (shared by the hallway panel + the pause menu).
+  // Checked = the upgrade rides into the Mirror Hub. Master off = just the
+  // cart. Changes apply to the next Mirror run (the engine config is built
+  // when a run starts, so a mid-run toggle cannot change the live run).
+  const renderMirrorToggles = () => (
+    <div className="space-y-2">
+      <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Mirror upgrades</p>
+      <p className="text-[10px] text-gray-500">Upgrades you unlocked in story mode ride along into the Mirror Hub. Turn them off here — applies to your next Mirror run. Story mode is not affected. Your cart always comes with you.</p>
+      <label className="flex items-center justify-between gap-3 cursor-pointer rounded-xl border border-[#ff007f]/40 bg-[#ff007f]/10 p-3">
+        <span><span className="text-sm font-black">ALL UPGRADES OFF</span><span className="block text-[10px] text-gray-400">Ride mirrors with just your cart — no upgrades at all.</span></span>
+        <input type="checkbox" checked={mirrorAllOff} onChange={(e) => setMirrorToggles(mirrorOff, e.target.checked)} className="w-5 h-5 shrink-0 accent-[#ff007f]" />
+      </label>
+      {mirrorToggleIds.length === 0 ? (
+        <p className="text-xs text-gray-400">No upgrades unlocked yet — beat nights in story mode to unlock upgrades for the Mirror Hub.</p>
+      ) : (
+        <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
+          {mirrorToggleIds.map((id) => (
+            <label key={id} className={`flex items-center justify-between gap-3 cursor-pointer rounded-xl border p-3 ${mirrorAllOff ? 'opacity-40 border-white/10 bg-[#130724]' : 'border-white/15 bg-[#130724]'}`}>
+              <span><span className="text-sm font-bold">{UPGRADES[id].name}</span><span className="block text-[10px] text-gray-400">{UPGRADES[id].desc}</span></span>
+              <input type="checkbox" checked={!mirrorAllOff && !mirrorOff.includes(id)} disabled={mirrorAllOff} onChange={(e) => { const cur = ((saveRef.current && saveRef.current.mirrorOff) || []); const next = e.target.checked ? cur.filter((x) => x !== id) : [...new Set([...cur, id])]; setMirrorToggles(next, mirrorAllOff); }} className="w-5 h-5 shrink-0 accent-[#ff007f]" />
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
   const mountRef = useRef(null), engineRef = useRef(null), hallRef = useRef(null), reticleRef = useRef(null);
 
   const startLevel = (id) => { setLine(null); setLevel(id); setRunId((n) => n + 1); setScreen('gameplay'); };
@@ -523,7 +572,17 @@ export default function App() {
       return () => { avatarCancelled = true; qs.dispose(); questRef.current = null; };
     }
     setHud(INIT_HUD);
-    const base = { ...WORLDS[level], settings: settingsRef.current }, cfg = mode === 'story' ? applyUpgrades(resolveConfig(base), ownedRef.current) : base;
+    const base = { ...WORLDS[level], settings: settingsRef.current };
+    // Mirror runs carry the player's story upgrades: the lantern, other
+    // abilities, weapon + stat upgrades and signs all ride along, minus
+    // anything toggled off in mirror settings (mirrorOff / mirrorAllOff).
+    // The cart itself ('cart-base') always rides along. Story mode is
+    // unchanged (full owned list, no toggles). Toggles apply to the next
+    // mirror run — the engine config is built here, when the run starts.
+    const mirrorIds = mode === 'free'
+      ? allOwned.filter((id) => id === 'cart-base' || (!mirrorAllOff && !mirrorOff.includes(id)))
+      : ownedRef.current;
+    const cfg = applyUpgrades(resolveConfig(base), mode === 'story' ? ownedRef.current : mirrorIds);
     const e = new Omni3DEngine(el, cfg, {
       onStateUpdate: (s) => setHud((p) => ({ ...p, ...s })),
       onReticle: (x, y, lock, cine) => {
@@ -650,6 +709,8 @@ export default function App() {
                 return <button key={id} onClick={() => { if (locked) setPrompt(`MIRROR ${id} LOCKED — BEAT NIGHT ${id} TO UNLOCK`); else startLevel(id); }} className={`py-2 px-1 rounded-xl border text-[10px] font-extrabold active:scale-95 ${locked ? 'bg-[#0b0416]/60 border-white/10 text-gray-600' : 'bg-[#160829] border-white/15'}`}>{locked ? `🔒 MIRROR ${id}` : `MIRROR ${id}`}</button>;
               })}</div>
             </div>
+            <button onClick={() => setMirrorPanelOpen((v) => !v)} className="w-full py-2.5 rounded-xl bg-[#0b0416]/90 border border-[#ff007f]/40 text-[#ff007f] text-[11px] font-black tracking-widest active:scale-95">⚙ MIRROR UPGRADES{mirrorToggleIds.length ? ` • ${mirrorToggleIds.filter((id) => !mirrorAllOff && !mirrorOff.includes(id)).length} ON` : ''} {mirrorPanelOpen ? '▴' : '▾'}</button>
+            {mirrorPanelOpen && <div className="w-full bg-[#0b0416]/90 border border-[#ff007f]/40 p-3.5 rounded-2xl text-left">{renderMirrorToggles()}</div>}
           </div>
         </div>
       )}
@@ -772,6 +833,11 @@ export default function App() {
                     <button key={id} onClick={() => setSettings({ ...settings, controlMode: id })} className={`p-3 rounded-xl border text-left ${(settings.controlMode || 'cinematic') === id ? 'border-[#00f3ff] bg-[#00f3ff]/10' : 'border-white/15 bg-[#130724]'}`}><p className="text-[11px] font-black">{label}</p><p className="text-[10px] text-gray-400 mt-1">{sub}</p></button>
                   ))}
                 </div>
+              </div>
+            )}
+            {screen === 'gameplay' && mode === 'free' && (
+              <div className="space-y-2">
+                {renderMirrorToggles()}
               </div>
             )}
             <label className="flex items-center justify-between cursor-pointer"><span className="text-sm text-gray-200">Mute audio</span><input type="checkbox" checked={settings.muted} onChange={(e) => setSettings({ ...settings, muted: e.target.checked })} className="w-5 h-5 accent-[#ff007f]" /></label>
