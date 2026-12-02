@@ -3,6 +3,7 @@ import { Play, Zap, AlertTriangle, ArrowLeft, Award, Compass, Settings as Settin
 import { Omni3DEngine, MirrorHub, QuestScene, buildXFactorRig, applyUpgrades, resolveConfig, UPGRADES, ABILITIES, VERSION as ENGINE_VERSION } from './engine/index.js';
 import { MenuParallax } from './engine/menuParallax.js';
 import wordmarkB64 from './assets/wordmark.png.b64?raw';
+import themeB64 from './assets/dreamworld-theme-105s.mp3.b64?raw';
 
 // Menu wordmark: Chris's "xFactor in Dreamworld" art, white-keyed to transparent
 // (flood-fill + counters, 1px choke, 0.6 blur) with the grey letter fill lifted
@@ -10,6 +11,26 @@ import wordmarkB64 from './assets/wordmark.png.b64?raw';
 // is untouched. Embedded as base64 (same mechanism as the xFactor GLB) so the
 // single-file build carries it.
 const WORDMARK_SRC = 'data:image/png;base64,' + wordmarkB64;
+
+// Title theme: Chris's Dreamworld theme song, trimmed to the first 1:45 only
+// (his words: "only use up to the first minute and 45 seconds, the rest
+// wasn't done well") and limited to ~-1 dB peak so it never clips. Embedded
+// as base64 (same mechanism as the wordmark/stills/GLB) so the single-file
+// build carries it. Served to the useMusic hook as a Blob URL — data URIs
+// are flaky for audio in some browsers; a Blob URL plays everywhere.
+// Format is MP3, not the source M4A: this sandbox's Chromium build has no AAC
+// decoder (the original M4A fails there with DEMUXER_ERROR_NO_SUPPORTED_STREAMS),
+// and MP3 plays in every browser including Safari — verified playing here.
+// The M4A trim is kept as the promo master in media/dreamworld-promo/.
+const THEME_URL = (() => {
+  try {
+    const bin = atob(themeB64.trim());
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
+  } catch { return ''; }
+})();
+if (typeof window !== 'undefined' && THEME_URL) window.OMNI_MUSIC = { ...(window.OMNI_MUSIC || {}), theme: THEME_URL };
 
 /** Title-screen background: the procedural 4-layer parallax canvas (z-0) behind
  * the menu UI. The zoom/fade of the start transition is CSS on this wrapper —
@@ -88,15 +109,36 @@ function Joystick({ onChange }) {
   );
 }
 
-/** Optional real music: set window.OMNI_MUSIC = { theme: '/audio/theme.wav', quest1: '...', world1: '...', hub: '...' } in index.html. Keys fall back to `theme`. Starts on the first tap. */
+/** Title music: the theme song (window.OMNI_MUSIC.theme, set above from the
+ * embedded 105s trim). TITLE ONLY — the hook is only ever called with a key
+ * on the landing screen; every other screen passes null and plays nothing.
+ * There is deliberately NO fallback to theme for other keys: the title song
+ * must never leak into gameplay or cutscenes. (Per-world tracks get their
+ * own OMNI_MUSIC keys when they land.) Attempts play on mount; browsers block
+ * autoplay with sound until a user gesture, so it also starts on the first
+ * pointerdown. Fades in over 3s to 0.55; fades out over 0.6s when the screen
+ * changes or mute flips. Fades run on a 50ms interval, NOT requestAnimationFrame:
+ * rAF is tied to frame production and stalls on a frame-starved renderer
+ * (SwiftShader desktop ran ~1fps — the fade never advanced), while the
+ * interval tracks wall-clock time. The live Audio element is exposed as
+ * window.__dreamworldThemeAudio for debugging. */
 function useMusic(key, muted) {
   useEffect(() => {
-    const m = typeof window !== 'undefined' && window.OMNI_MUSIC; if (!m || muted) return;
-    const src = m[key] || m.theme; if (!src) return;
-    const a = new Audio(src); a.loop = true; a.volume = 0; let raf, started = false;
-    const go = () => { if (started) return; started = true; a.play().then(() => { const t0 = performance.now(), f = () => { a.volume = Math.min(0.55, ((performance.now() - t0) / 3000) * 0.55); if (a.volume < 0.55) raf = requestAnimationFrame(f); }; f(); }).catch(() => {}); };
+    const m = typeof window !== 'undefined' && window.OMNI_MUSIC; if (!m || muted || !key) return;
+    const src = m[key]; if (!src) return;
+    const a = new Audio(src); a.loop = true; a.volume = 0; let started = false; let fadeIv = null;
+    if (typeof window !== 'undefined') window.__dreamworldThemeAudio = a;
+    const go = () => { if (started) return; a.play().then(() => { started = true; const t0 = performance.now(); fadeIv = setInterval(() => { a.volume = Math.min(0.55, ((performance.now() - t0) / 3000) * 0.55); if (a.volume >= 0.55) { clearInterval(fadeIv); fadeIv = null; } }, 50); }).catch(() => { /* autoplay blocked until a gesture — the pointerdown listener retries */ }); };
     go(); window.addEventListener('pointerdown', go, { once: true });
-    return () => { cancelAnimationFrame(raf); window.removeEventListener('pointerdown', go); a.pause(); };
+    return () => {
+      if (fadeIv) { clearInterval(fadeIv); fadeIv = null; }
+      window.removeEventListener('pointerdown', go);
+      if (typeof window !== 'undefined') window.__dreamworldThemeAudio = null;
+      // Fade out fast instead of a hard cut — the start transition runs 3s.
+      if (a.paused) { a.pause(); return; }
+      const v0 = a.volume, t0 = performance.now();
+      const iv = setInterval(() => { const k = Math.min(1, (performance.now() - t0) / 600); a.volume = Math.max(0, v0 * (1 - k)); if (k >= 1) { clearInterval(iv); a.pause(); } }, 50);
+    };
   }, [key, muted]);
 }
 
@@ -239,7 +281,7 @@ export default function App() {
   const quitToMenu = () => { setPauseOpen(false); setMode('free'); setScreen('landing'); };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  useMusic(screen === 'quest' ? `quest${night + 1}` : screen === 'gameplay' ? `world${level}` : screen === 'hallway' ? 'hub' : 'theme', settings.muted); // engine + hub read this live, so sliders apply instantly
+  useMusic(screen === 'landing' ? 'theme' : null, settings.muted); // TITLE ONLY: the theme song plays on the landing screen; every other screen passes null and plays nothing (no theme fallback — see useMusic). Engine + hub read settings.muted live, so sliders apply instantly
   const mountRef = useRef(null), engineRef = useRef(null), hallRef = useRef(null), reticleRef = useRef(null);
 
   const startLevel = (id) => { setLine(null); setLevel(id); setRunId((n) => n + 1); setScreen('gameplay'); };
@@ -323,6 +365,7 @@ export default function App() {
         <>
         <MenuParallaxBg leaving={leaving} />
         <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 py-12" style={{ opacity: leaving ? 0 : 1, transition: 'opacity 0.5s ease', pointerEvents: leaving ? 'none' : 'auto' }}>
+          <button onClick={() => setSettings((s) => ({ ...s, muted: !s.muted }))} aria-label={settings.muted ? 'Unmute title music' : 'Mute title music'} className="absolute top-4 right-4 z-20 w-11 h-11 rounded-full bg-[#0b0416]/85 border border-white/25 text-lg active:scale-95 flex items-center justify-center">{settings.muted ? '🔇' : '🔊'}</button>
           <div className="text-center mt-6 w-full max-w-[560px]">
             <img src={WORDMARK_SRC} alt="xFactor in Dreamworld" draggable={false} className="w-full h-auto" style={{ filter: 'drop-shadow(0 0 22px rgba(216,180,254,0.28)) drop-shadow(0 2px 10px rgba(0,0,0,0.55))' }} />
           </div>
