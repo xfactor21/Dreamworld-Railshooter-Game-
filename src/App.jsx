@@ -5,6 +5,8 @@ import { MenuParallax } from './engine/menuParallax.js';
 import wordmarkB64 from './assets/wordmark.png.b64?raw';
 import themeB64 from './assets/dreamworld-theme-105s.mp3.b64?raw';
 import hubB64 from './assets/dreamworld-hub-ghostx.mp3.b64?raw';
+import splashHB64 from './assets/dreamworld-splash-v3.mp4.b64?raw';
+import splashVB64 from './assets/dreamworld-splash-v3-vertical.mp4.b64?raw';
 import { VOICE_CLIPS } from './engine/voiceClips.js';
 
 // Menu wordmark: Chris's "xFactor in Dreamworld" art, white-keyed to transparent
@@ -50,6 +52,23 @@ const HUB_GHOSTX_URL = (() => {
 })();
 if (typeof window !== 'undefined' && HUB_GHOSTX_URL) window.OMNI_MUSIC = { ...(window.OMNI_MUSIC || {}), hubGhostX: HUB_GHOSTX_URL };
 
+// Splash videos: the v3 wordmark splash (silent — no audio track, because a
+// browser cannot autoplay audio). The tap on the splash is the user gesture
+// that unlocks audio, so the theme starts on the title screen after the tap.
+// Both orientations embedded as base64 (same mechanism as the theme/stills/GLB).
+// Vertical is primary for mobile/pitching; horizontal for desktop/landscape.
+// Served as Blob URLs like the theme (data URIs are flaky for media).
+const b64ToBlobUrl = (b64, type) => {
+  try {
+    const bin = atob(b64.trim());
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type }));
+  } catch { return ''; }
+};
+const SPLASH_H_URL = b64ToBlobUrl(splashHB64, 'video/mp4');
+const SPLASH_V_URL = b64ToBlobUrl(splashVB64, 'video/mp4');
+
 /** Title-screen background: the procedural 4-layer parallax canvas (z-0) behind
  * the menu UI. The zoom/fade of the start transition is CSS on this wrapper —
  * the canvas keeps animating underneath for the whole transition. */
@@ -71,6 +90,45 @@ function MenuParallaxBg({ leaving }) {
       transition: leaving ? 'transform 3s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 1.8s ease-in 0.9s' : 'none',
     }}>
       <canvas ref={canvasRef} className="block h-full w-full" aria-hidden="true" />
+    </div>
+  );
+}
+
+/** Splash screen: the v3 wordmark video, FIRST screen before the title.
+ * Plays the matching video — VERTICAL when the viewport is portrait
+ * (aspect < 1), HORIZONTAL when landscape — fullscreen, autoplay, muted,
+ * playsInline. It is silent, so there is no autoplay block. Tap anywhere
+ * fades out (~0.6s) to the title screen; that tap is the user gesture that
+ * unlocks audio, so the theme starts when the title appears (useMusic
+ * attempts play on mount, inside the gesture's activation window). If the
+ * video ends (18s) without a tap, it holds on the last frame — the video's
+ * own "tap to continue" text stays visible — and never auto-advances, so
+ * the theme can only start after a gesture. The video is shown with
+ * object-contain (not cover): the wordmark must never be cropped, and the
+ * near-black video background makes the letterbox bars invisible. */
+function SplashScreen({ onDone }) {
+  const [isPortrait, setIsPortrait] = useState(() => typeof window !== 'undefined' && window.innerHeight > window.innerWidth);
+  const [fading, setFading] = useState(false);
+  const timerRef = useRef(null);
+  useEffect(() => {
+    const onResize = () => setIsPortrait(window.innerHeight > window.innerWidth);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+  const src = isPortrait ? SPLASH_V_URL : SPLASH_H_URL;
+  const done = () => {
+    if (fading) return;
+    setFading(true);
+    timerRef.current = setTimeout(onDone, 600);
+  };
+  return (
+    <div onPointerDown={done} className="absolute inset-0 z-50 bg-black cursor-pointer" style={{ opacity: fading ? 0 : 1, transition: 'opacity 0.6s ease' }}>
+      <video key={src} src={src} autoPlay muted playsInline className="w-full h-full object-contain" />
     </div>
   );
 }
@@ -305,7 +363,7 @@ function Cards({ segments, onDone, playClip, stopClip }) {
 }
 
 export default function App() {
-  const [screen, setScreen] = useState('landing'); // landing | settings | hallway | gameplay | results
+  const [screen, setScreen] = useState('splash'); // splash | landing | settings | hallway | gameplay | results
   const [level, setLevel] = useState(1);
   const [runId, setRunId] = useState(0);
   const [hud, setHud] = useState(INIT_HUD);
@@ -476,6 +534,7 @@ export default function App() {
 
   return (
     <div className="relative w-full h-full bg-[#040208] text-white font-sans overflow-hidden select-none">
+      {screen === 'splash' && <SplashScreen onDone={() => setScreen('landing')} />}
       {(screen === 'hallway' || screen === 'gameplay' || screen === 'quest') && <div ref={mountRef} className="absolute inset-0 z-0 touch-none" />}
       {screen === 'gameplay' && hud.damageFlash && <div className="absolute inset-0 z-20 pointer-events-none bg-red-600/35 border-4 border-[#ff0055]" />}
       {line && (screen === 'gameplay' || screen === 'results' || screen === 'quest') && (
