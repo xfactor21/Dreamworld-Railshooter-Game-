@@ -4,6 +4,8 @@ import { Omni3DEngine, MirrorHub, QuestScene, buildXFactorRig, applyUpgrades, re
 import { MenuParallax } from './engine/menuParallax.js';
 import wordmarkB64 from './assets/wordmark.png.b64?raw';
 import themeB64 from './assets/dreamworld-theme-105s.mp3.b64?raw';
+import hubB64 from './assets/dreamworld-hub-ghostx.mp3.b64?raw';
+import { VOICE_CLIPS } from './engine/voiceClips.js';
 
 // Menu wordmark: Chris's "xFactor in Dreamworld" art, white-keyed to transparent
 // (flood-fill + counters, 1px choke, 0.6 blur) with the grey letter fill lifted
@@ -31,6 +33,22 @@ const THEME_URL = (() => {
   } catch { return ''; }
 })();
 if (typeof window !== 'undefined' && THEME_URL) window.OMNI_MUSIC = { ...(window.OMNI_MUSIC || {}), theme: THEME_URL };
+
+// Hub music: Chris's Heavy Beats "ghost X-mode" version of the Dreamworld
+// theme — a creepy, distorted take on the song he already knows, made by
+// him in Heavy Beats for the hub (where you build the cart). Used as
+// delivered, no trim or re-processing; converted from his 70 MB WAV to
+// 96k stereo MP3 for embedding (same mechanism as the theme/stills/GLB).
+// Served as a Blob URL like the theme. The track itself is 243.8s.
+const HUB_GHOSTX_URL = (() => {
+  try {
+    const bin = atob(hubB64.trim());
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
+  } catch { return ''; }
+})();
+if (typeof window !== 'undefined' && HUB_GHOSTX_URL) window.OMNI_MUSIC = { ...(window.OMNI_MUSIC || {}), hubGhostX: HUB_GHOSTX_URL };
 
 /** Title-screen background: the procedural 4-layer parallax canvas (z-0) behind
  * the menu UI. The zoom/fade of the start transition is CSS on this wrapper —
@@ -142,8 +160,70 @@ function useMusic(key, muted) {
   }, [key, muted]);
 }
 
+/** Quest-hub background: the ghost X-mode theme (window.OMNI_MUSIC.hubGhostX).
+ * HUB ONLY — the hook is only ever called with active=true on the quest
+ * screen; every other screen passes false and plays nothing, so it never
+ * overlaps the title theme or the cutscene narration. Each entry starts at
+ * a RANDOM offset (never the beginning twice in a row, never in the last
+ * 10s), fades in over ~2.5s to 0.30 (background, not loud — the title theme
+ * runs 0.55), and when the track ends it fades out over ~2s and restarts
+ * from a NEW random offset. Leaving the hub (or muting) fades it out and
+ * stops it. Fades run on a 50ms interval, NOT requestAnimationFrame, like
+ * useMusic. The live Audio element is exposed as
+ * window.__dreamworldHubAudio for debugging. */
+function useHubMusic(active, muted) {
+  useEffect(() => {
+    const m = typeof window !== 'undefined' && window.OMNI_MUSIC; if (!m || !active || muted) return;
+    const src = m.hubGhostX; if (!src) return;
+    const a = new Audio(src); a.loop = false; a.volume = 0; let fadeIv = null; let dead = false;
+    if (typeof window !== 'undefined') window.__dreamworldHubAudio = a;
+    const randomOffset = () => {
+      const d = a.duration;
+      if (!d || !isFinite(d) || d <= 12) return 0;
+      return Math.random() * (d - 10); // never starts in the last 10s
+    };
+    const fadeTo = (target, ms, done) => {
+      if (fadeIv) { clearInterval(fadeIv); fadeIv = null; }
+      const v0 = a.volume, t0 = performance.now();
+      fadeIv = setInterval(() => {
+        const k = Math.min(1, (performance.now() - t0) / ms);
+        a.volume = Math.max(0, Math.min(1, v0 + (target - v0) * k));
+        if (k >= 1) { clearInterval(fadeIv); fadeIv = null; if (done) done(); }
+      }, 50);
+    };
+    const startAtRandom = () => {
+      if (dead) return;
+      a.currentTime = randomOffset();
+      a.play().then(() => { if (!dead) fadeTo(0.30, 2500); }).catch(() => { /* autoplay blocked until a gesture — the pointerdown listener retries */ });
+    };
+    const onEnded = () => { if (dead) return; fadeTo(0, 2000, () => { if (!dead) startAtRandom(); }); };
+    a.addEventListener('loadedmetadata', startAtRandom);
+    a.addEventListener('ended', onEnded);
+    if (a.readyState >= 1) startAtRandom();
+    // First-gesture retry (same as the theme): the hub is entered after a
+    // tap, but a blocked autoplay still gets a second chance on pointerdown.
+    const retry = () => { if (!dead && a.paused && a.volume === 0) startAtRandom(); };
+    window.addEventListener('pointerdown', retry);
+    return () => {
+      dead = true;
+      window.removeEventListener('pointerdown', retry);
+      a.removeEventListener('loadedmetadata', startAtRandom);
+      a.removeEventListener('ended', onEnded);
+      if (typeof window !== 'undefined') window.__dreamworldHubAudio = null;
+      if (fadeIv) { clearInterval(fadeIv); fadeIv = null; }
+      if (a.paused) { a.pause(); return; }
+      const v0 = a.volume, t0 = performance.now();
+      const iv = setInterval(() => { const k = Math.min(1, (performance.now() - t0) / 600); a.volume = Math.max(0, v0 * (1 - k)); if (k >= 1) { clearInterval(iv); a.pause(); } }, 50);
+    };
+  }, [active, muted]);
+}
+
 /** Typed narration cards (or a cutscene video when a segment's cutscene.src is set). Segments play in order; tap to advance. */
-function Cards({ segments, onDone, playClip }) {
+// Live cutscene/narration clip: one Audio at a time, module-level so the
+// App mute effect and the Cards unmount cleanup can stop it too.
+let currentClipAudio = null;
+function stopClipAudio() { if (currentClipAudio) { try { currentClipAudio.pause(); } catch (e) { /* already gone */ } currentClipAudio = null; } }
+function Cards({ segments, onDone, playClip, stopClip }) {
   const [si, setSi] = useState(0), [i, setI] = useState(0), [n, setN] = useState(0), [fail, setFail] = useState({});
   // Multi-frame beats (e.g. prologue beat 2's reveal, beat 4's escalation):
   // frames play across the beat's hold duration with 0.4s crossfades, then
@@ -181,6 +261,8 @@ function Cards({ segments, onDone, playClip }) {
   // S4: speak each card beat through the same voice path as Narrator lines (clip `<cutscene-id>-<beat>`).
   // Silent until the voice files land (no OMNI_AUDIO_BASE) and never over a cutscene video.
   useEffect(() => { if (playClip && seg.cutscene && seg.cutscene.id && !(seg.cutscene.src && !fail[si])) playClip(`${seg.cutscene.id}-${i + 1}`); }, [si, i, fail]);
+  // Stop the live clip when the cutscene is skipped/exited (unmount).
+  useEffect(() => () => { if (stopClip) stopClip(); }, []);
   const tap = () => { if (n < b.text.length) setN(b.text.length); else if (i < beats.length - 1) setI(i + 1); else nextSeg(); };
   if (seg.cutscene && seg.cutscene.src && !fail[si]) return (
     <div className="absolute inset-0 z-40 bg-black"><video src={seg.cutscene.src} autoPlay playsInline onEnded={nextSeg} onError={() => setFail({ ...fail, [si]: true })} className="w-full h-full object-cover" /><button onClick={nextSeg} className="absolute top-4 right-4 px-3 py-2 rounded-xl bg-black/60 border border-white/30 text-xs font-bold">SKIP ▶▶</button></div>);
@@ -264,11 +346,17 @@ export default function App() {
   };
   const setOwnedBoth = (o) => { ownedRef.current = o; setOwned(o); };
   // Single voice-playback path for Narrator lines AND cutscene cards (S3/S4): muted or voice-off = silent.
-  // No audio files in the repo yet, so this stays silent until OMNI_AUDIO_BASE is set; a missing file never crashes.
+  // Embedded clips (voiceClips.js) play first; OMNI_AUDIO_BASE stays as the
+  // fallback for future clips not yet embedded. Starting a clip stops the
+  // previous one, so beats never overlap; mute/voice-off mid-beat and the
+  // Cards unmount both stop the live clip (see stopClipAudio + the effect
+  // below). A missing file never crashes.
   const playClip = (clip) => {
-    const base = window.OMNI_AUDIO_BASE;
-    if (!base || !clip || settingsRef.current.muted || settingsRef.current.voice === false) return;
-    try { new Audio(base + clip + '.mp3').play().catch(() => {}); } catch (e) { /* no clip */ }
+    stopClipAudio();
+    if (!clip || settingsRef.current.muted || settingsRef.current.voice === false) return;
+    const src = VOICE_CLIPS[clip] || (window.OMNI_AUDIO_BASE ? window.OMNI_AUDIO_BASE + clip + '.mp3' : null);
+    if (!src) return;
+    try { const a = new Audio(src); currentClipAudio = a; a.play().catch(() => { if (currentClipAudio === a) currentClipAudio = null; }); } catch (e) { /* no clip */ }
   };
   const showLine = (l) => {
     clearTimeout(lineTimer.current); setLine(l);
@@ -314,6 +402,9 @@ export default function App() {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   useMusic(screen === 'landing' ? 'theme' : null, settings.muted); // TITLE ONLY: the theme song plays on the landing screen; every other screen passes null and plays nothing (no theme fallback — see useMusic). Engine + hub read settings.muted live, so sliders apply instantly
+  useHubMusic(screen === 'quest', settings.muted); // HUB ONLY: the ghost X-mode theme plays in the quest hub (where you build the cart) — random start each entry, fades out on leaving. Never overlaps the title theme or cutscene narration (different screens).
+  // Muting (or switching voice off) mid-beat stops the live narration clip.
+  useEffect(() => { if (settings.muted || settings.voice === false) stopClipAudio(); }, [settings.muted, settings.voice]);
   const mountRef = useRef(null), engineRef = useRef(null), hallRef = useRef(null), reticleRef = useRef(null);
 
   const startLevel = (id) => { setLine(null); setLevel(id); setRunId((n) => n + 1); setScreen('gameplay'); };
@@ -554,7 +645,7 @@ export default function App() {
         </div>
       )}
 
-      {screen === 'cards' && cards && <Cards key={cards.next + cards.segments[0].beats[0].text} segments={cards.segments} playClip={playClip} onDone={() => { if (cards.next === 'landing') setMode('free'); setScreen(cards.next); }} />}
+      {screen === 'cards' && cards && <Cards key={cards.next + cards.segments[0].beats[0].text} segments={cards.segments} playClip={playClip} stopClip={stopClipAudio} onDone={() => { if (cards.next === 'landing') setMode('free'); setScreen(cards.next); }} />}
 
       {screen === 'quest' && (
         <div className="absolute inset-0 z-10 flex flex-col justify-between p-4 pointer-events-none">
