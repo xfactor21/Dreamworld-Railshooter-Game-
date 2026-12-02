@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Zap, Sparkles, AlertTriangle, ArrowLeft, Award, Compass, Settings as SettingsIcon, Skull } from 'lucide-react';
+import { Play, Zap, AlertTriangle, ArrowLeft, Award, Compass, Settings as SettingsIcon, Skull } from 'lucide-react';
 import { Omni3DEngine, MirrorHub, QuestScene, buildXFactorRig, applyUpgrades, resolveConfig, UPGRADES, ABILITIES, VERSION as ENGINE_VERSION } from './engine/index.js';
 
 const BUILD = '0.01'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
@@ -155,6 +155,7 @@ export default function App() {
   const rideNight = () => { setLine(null); setLevel(NIGHTS[night].world); setRunId((n) => n + 1); setScreen('gameplay'); };
   const pickUpgrade = (id) => { const nn = night + 1, o = [...ownedRef.current, id, `sign-${nn + 1}`]; setOwnedBoth(o); setNight(nn); persist(nn, o); goCards([...segOutro(night), segDay(nn), segIntro(nn)], 'quest'); };
   const [prompt, setPrompt] = useState(HUB_PROMPT);
+  const [confirmNew, setConfirmNew] = useState(false);
   const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, voice: true, allowSkip: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true, questControl: 'stick' });
   const [pauseOpen, setPauseOpen] = useState(false);
   // Pause the live scene (quest hub or rail ride) while the quick-settings
@@ -245,19 +246,27 @@ export default function App() {
       {screen === 'landing' && (
         <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 py-12 g-bg">
           <div className="text-center mt-10 space-y-3">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#ff007f]/15 border border-[#ff007f]/40 text-[#ff007f] text-[11px] font-bold tracking-widest uppercase"><Sparkles className="w-3.5 h-3.5" /><span>studio planet.X • Omni3D Engine</span></div>
             <h1 className="text-6xl font-black tracking-tighter g-title">xFactor</h1>
             <p className="text-sm font-extrabold tracking-[0.38em] text-[#00f3ff] uppercase">IN DREAMWORLD</p>
           </div>
           <div className="w-full max-w-xs space-y-4">
-            <button onClick={() => beginStory(null)} className="w-full py-4 rounded-2xl g-btn text-white font-black tracking-widest shadow-[0_0_30px_rgba(255,0,127,0.55)] active:scale-95 flex items-center justify-center gap-3"><Play className="w-5 h-5 fill-current" /><span>BEGIN THE NIGHT</span></button>
-            {save && (save.completed
+            {confirmNew ? (
+              <div className="w-full p-4 rounded-2xl bg-[#110622] border border-[#ff007f]/50 text-center space-y-3">
+                <p className="text-sm font-bold">Start over? Your Night {save.night + 1} progress will be replaced.</p>
+                <div className="flex gap-2">
+                  <button onClick={() => { setConfirmNew(false); beginStory(null); }} className="flex-1 py-3 rounded-xl g-btn text-white font-black tracking-widest text-sm active:scale-95">START OVER</button>
+                  <button onClick={() => setConfirmNew(false)} className="flex-1 py-3 rounded-xl bg-[#180a2e] border border-white/20 font-bold tracking-widest text-sm active:scale-95">KEEP PLAYING</button>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => { if (save) setConfirmNew(true); else beginStory(null); }} className="w-full py-4 rounded-2xl g-btn text-white font-black tracking-widest shadow-[0_0_30px_rgba(255,0,127,0.55)] active:scale-95 flex items-center justify-center gap-3"><Play className="w-5 h-5 fill-current" /><span>{save ? 'START NEW NIGHTMARE' : 'START NIGHTMARE'}</span></button>
+            )}
+            {save && !confirmNew && (save.completed
               ? <button onClick={() => beginStory(null)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">STORY COMPLETE • PLAY AGAIN</button>
               : <button onClick={() => beginStory(save)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">CONTINUE • NIGHT {save.night + 1}</button>)}
-            <button onClick={() => { setMode('free'); setScreen('hallway'); }} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#ff007f]/40 text-white font-bold tracking-widest active:scale-95">ENTER MIRROR HALLWAY (FREE PLAY)</button>
             <button onClick={() => setScreen('settings')} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>ENGINE SETTINGS</span></button>
           </div>
-          <div className="text-center space-y-1"><p className="text-[11px] text-gray-400 font-semibold">Rail • Free-Roam • 6-DOF • 4 Boss Arenas</p><p className="text-[10px] text-gray-600 tracking-widest">xFactor in Dreamworld v{BUILD} • Omni3D {ENGINE_VERSION}</p></div>
+          <div className="text-center"><p className="text-[11px] text-gray-500">built with <span className="font-mono font-bold text-sm g-title">Dream Engine</span> by planet.X</p></div>
         </div>
       )}
 
