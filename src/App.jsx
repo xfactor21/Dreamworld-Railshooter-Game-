@@ -103,9 +103,25 @@ function useMusic(key, muted) {
 /** Typed narration cards (or a cutscene video when a segment's cutscene.src is set). Segments play in order; tap to advance. */
 function Cards({ segments, onDone, playClip }) {
   const [si, setSi] = useState(0), [i, setI] = useState(0), [n, setN] = useState(0), [fail, setFail] = useState({});
+  // Multi-frame beats (e.g. prologue beat 2's reveal, beat 4's escalation):
+  // frames play across the beat's hold duration with 0.4s crossfades, then
+  // rest on the last frame until the user taps. Tap/skip behavior is unchanged.
+  const [fi, setFi] = useState(0);
   const seg = segments[si], beats = seg.beats, b = beats[Math.min(i, beats.length - 1)] || { text: '' }, sp = SPEAKERS[b.speaker] || { name: '', color: '#9ca3af' };
+  // Frames: plain strings are centered stills; {src, pos} stills carry a
+  // portrait focal point (object-position x%). Stills render full-bleed
+  // (cover) on every screen — on portrait the focal point keeps the subject
+  // in the visible slice instead of letterboxing the frame into a small band.
+  const frames = b.img ? (Array.isArray(b.img) ? b.img : [b.img]).map((f) => (typeof f === 'string' ? { src: f, pos: '50' } : f)) : [];
   const nextSeg = () => { if (si < segments.length - 1) { setSi(si + 1); setI(0); } else onDone(); };
   useEffect(() => { setN(0); const id = setInterval(() => setN((x) => Math.min(b.text.length, x + 2)), 28); return () => clearInterval(id); }, [si, i]);
+  useEffect(() => {
+    setFi(0);
+    if (!b.img || !Array.isArray(b.img) || b.img.length <= 1) return;
+    const step = ((b.hold || 3) * 1000) / b.img.length;
+    const id = setInterval(() => setFi((x) => Math.min(x + 1, b.img.length - 1)), step);
+    return () => clearInterval(id);
+  }, [si, i]);
   // S4: speak each card beat through the same voice path as Narrator lines (clip `<cutscene-id>-<beat>`).
   // Silent until the voice files land (no OMNI_AUDIO_BASE) and never over a cutscene video.
   useEffect(() => { if (playClip && seg.cutscene && seg.cutscene.id && !(seg.cutscene.src && !fail[si])) playClip(`${seg.cutscene.id}-${i + 1}`); }, [si, i, fail]);
@@ -114,9 +130,19 @@ function Cards({ segments, onDone, playClip }) {
     <div className="absolute inset-0 z-40 bg-black"><video src={seg.cutscene.src} autoPlay playsInline onEnded={nextSeg} onError={() => setFail({ ...fail, [si]: true })} className="w-full h-full object-cover" /><button onClick={nextSeg} className="absolute top-4 right-4 px-3 py-2 rounded-xl bg-black/60 border border-white/30 text-xs font-bold">SKIP ▶▶</button></div>);
   return (
     <div onClick={tap} className="absolute inset-0 z-40 flex flex-col items-center justify-center px-8 text-center bg-black cursor-pointer">
-      <p className="text-xs font-black tracking-[0.3em] uppercase mb-4" style={{ color: sp.color }}>{sp.name}</p>
-      <p className="text-xl leading-relaxed text-gray-100 max-w-md min-h-[8rem]" style={{ fontStyle: b.speaker === 'chris' ? 'italic' : 'normal' }}>{b.text.slice(0, n)}</p>
-      {b.sign && n >= b.text.length && <p className="mt-2 text-sm font-black tracking-widest text-[#00f3ff]">✕ SIGN NOTICED: {b.sign}</p>}
+      {frames.length > 0 && (
+        <div className="absolute inset-0 overflow-hidden pointer-events-none">
+          {frames.map((f, k) => (
+            <img key={k} src={f.src} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" style={{ opacity: k === fi ? 1 : 0, transition: 'opacity 0.4s ease', objectPosition: `${f.pos}% center` }} />
+          ))}
+          <div className="absolute inset-0 bg-black/35" />
+        </div>
+      )}
+      <div className="relative">
+        <p className="text-xs font-black tracking-[0.3em] uppercase mb-4" style={{ color: sp.color, textShadow: '0 1px 8px rgba(0,0,0,0.9)' }}>{sp.name}</p>
+        <p className="text-xl leading-relaxed text-gray-100 max-w-md min-h-[8rem]" style={{ fontStyle: b.speaker === 'chris' ? 'italic' : 'normal', textShadow: '0 1px 10px rgba(0,0,0,0.95), 0 0 24px rgba(0,0,0,0.8)' }}>{b.text.slice(0, n)}</p>
+        {b.sign && n >= b.text.length && <p className="mt-2 text-sm font-black tracking-widest text-[#00f3ff]" style={{ textShadow: '0 1px 8px rgba(0,0,0,0.9)' }}>✕ SIGN NOTICED: {b.sign}</p>}
+      </div>
       <p className="absolute bottom-10 text-[11px] text-gray-500 tracking-widest">TAP TO CONTINUE</p>
       <button onClick={(e) => { e.stopPropagation(); onDone(); }} className="absolute top-4 right-4 px-3 py-2 rounded-xl bg-white/5 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>
     </div>);

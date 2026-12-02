@@ -1,12 +1,38 @@
 // DRAFT campaign for "xFactor in Dreamworld". Premise: every night Chris sleeps and his alter ego, Ego, wakes at the bottom of the Dreamworld.
 // Tonight Ego decides to stop running and build a cart to ride the old dream-rail up through four layers to the surface (waking).
 // Together they are xFactor. All lines are placeholders to rewrite. Line ids are stable so voice clips can be named after them.
+
+// Prologue stills (cs-prologue): 10 frames, 16:9, compressed to JPEG (each
+// <= ~300 KB, ~2.1 MB total) and embedded as base64 so the single-file build
+// carries them — same mechanism as the menu wordmark. Beat 2 is a 3-frame
+// reveal (black -> eyes -> full); beat 4 is a 3-image escalation
+// (run -> danger -> wheel). Stills attach per beat via B()'s img argument;
+// cutscene.src stays '' (no video — videos are a later build).
+import csB1 from '../../assets/cs-prologue-beat-1.jpg.b64?raw';
+import csB2a from '../../assets/cs-prologue-beat-2-frame1-black.jpg.b64?raw';
+import csB2b from '../../assets/cs-prologue-beat-2-frame2-eyes.jpg.b64?raw';
+import csB2c from '../../assets/cs-prologue-beat-2-frame3-full.jpg.b64?raw';
+import csB3 from '../../assets/cs-prologue-beat-3.jpg.b64?raw';
+import csB4 from '../../assets/cs-prologue-beat-4.jpg.b64?raw';
+import csB4b from '../../assets/cs-prologue-beat-4b-danger.jpg.b64?raw';
+import csB4c from '../../assets/cs-prologue-beat-4c-wheel.jpg.b64?raw';
+import csB5 from '../../assets/cs-prologue-beat-5.jpg.b64?raw';
+import csB6 from '../../assets/cs-prologue-beat-6.jpg.b64?raw';
+const IMG = (b64) => 'data:image/jpeg;base64,' + b64;
+// F(src, pos): a still with a portrait focal point — object-position x% used
+// when the 16:9 frame is shown full-bleed (cover) on a portrait phone, so
+// the subject stays in the visible slice. pos is measured off the stills
+// (beat 1: Chris's head ~28%; beat 4: Ego running ~35%; beat 4b ~40%;
+// beat 4c: Ego + wheel ~40%; beat 5: Ego at the bench ~42%; beat 6: Chris
+// reaching ~45%). Plain strings default to 50% (center).
+const F = (src, pos) => ({ src, pos: String(pos) });
+
 export const SPEAKERS = {
   chris: { name: 'Chris', color: '#ff9ecf' }, ego: { name: 'Ego', color: '#00f3ff' }, voice: { name: '???', color: '#9ca3af' },
   doorknob: { name: 'The Doorknob', color: '#ffaa00' }, automaton: { name: 'The Automaton', color: '#ff007f' }, leviathan: { name: 'Overmind', color: '#00f3ff' },
   chronos: { name: 'Chronos', color: '#ffaa00' }, seraph: { name: 'Seraph', color: '#b700ff' }, pendulum: { name: 'The Pendulum', color: '#ffaa00' },
 };
-const B = (speaker, text, hold) => ({ speaker, text, ...(hold ? { hold } : {}) });
+const B = (speaker, text, hold, img) => ({ speaker, text, ...(hold ? { hold } : {}), ...(img ? { img } : {}) });
 const sign = (text, s) => ({ speaker: 'chris', text, sign: s, hold: 4.6 });
 const signLines = (n) => [
   { id: `n${n}-sign-1`, when: { type: 'pickup', item: 'signs', count: 1 }, speaker: 'ego', text: 'One.' },
@@ -26,11 +52,12 @@ const DAYS = [
 export const PROLOGUE = {
   cutscene: { id: 'cs-prologue', src: '' },
   beats: [
-    B('chris', 'Every night I close my eyes.', 2.6), B('chris', 'And every night, he opens his.', 2.8),
-    B('ego', 'Same hole. Same dark. Same feeling that the floor is looking at me.', 4),
-    B('ego', 'Every night I wake up down here, and I run until the alarm pulls me out.', 4),
-    B('ego', 'Not tonight. Tonight I build something, and I ride it all the way up.', 4),
-    B('chris', "I can feel him down there. I just can't reach him.", 3.4),
+    B('chris', 'Every night I close my eyes.', 2.6, F(IMG(csB1), 28)),
+    B('chris', 'And every night, he opens his.', 2.8, [IMG(csB2a), IMG(csB2b), IMG(csB2c)]),
+    B('ego', 'Same hole. Same dark. Same feeling that the floor is looking at me.', 4, IMG(csB3)),
+    B('ego', 'Every night I wake up down here, and I run until the alarm pulls me out.', 4, [F(IMG(csB4), 35), F(IMG(csB4b), 40), F(IMG(csB4c), 40)]),
+    B('ego', 'Not tonight. Tonight I build something, and I ride it all the way up.', 4, F(IMG(csB5), 42)),
+    B('chris', "I can feel him down there. I just can't reach him.", 3.4, F(IMG(csB6), 45)),
   ],
 };
 export const ENDING = {
