@@ -68,6 +68,20 @@ export class MirrorHub {
     this.pos = new THREE.Vector3(0, 2.3, 9);
     this.yaw = this.tYaw = 0; this.pitch = this.tPitch = 0;
     this.move = { x: 0, y: 0 }; this.keys = {}; this.walkTarget = null; this.sucked = null; this.bob = 0; this.done = false; this.lastPrompt = '';
+    // P4: persistent third-person character — hooded silhouette with glowing X visor.
+    this.char = new THREE.Group();
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.55, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45 }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02;
+    const robe = new THREE.MeshStandardMaterial({ color: 0x2b1746, emissive: 0x180a2e, emissiveIntensity: 0.5, roughness: 0.85, metalness: 0.1 });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.9, 8, 16), robe);
+    body.position.y = 1.05;
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 16), robe);
+    hood.position.y = 1.85; hood.scale.set(1, 1.15, 1);
+    const visor = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.12), new THREE.MeshBasicMaterial({ color: 0xff007f }));
+    visor.position.set(0, 1.82, 0.32);
+    this.char.add(shadow, body, hood, visor);
+    this.char.position.set(this.pos.x, 0, this.pos.z);
+    sc.add(this.char);
     this._bind(); this._loop();
   }
   setMoveInput(x, y) { this.move.x = x; this.move.y = y; }
@@ -132,11 +146,29 @@ export class MirrorHub {
           }
         } else this._prompt('USE JOYSTICK OR TAP ANY MIRROR TO WALK UP & BE SUCKED IN');
         if (near && min < 3.6 && !near.locked) { this.sucked = near; this.audio.playPortalWarp(); this._prompt(`VORTEX LOCKED! PULLING xFACTOR INTO ${near.cfg.name.toUpperCase()}!`); }
-        cam.position.set(this.pos.x, this.pos.y + Math.sin(this.bob) * 0.08, this.pos.z);
+        // P4: third-person camera — behind the character, looking over their shoulder.
+        // Framing note: the plan's 4.2/look-6 setup put the character behind the
+        // joystick + prompt panel on portrait phones, so the camera sits a touch
+        // further back and lower, aimed at the character, so the figure reads.
+        const camFwd = new THREE.Vector3(Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+        const camPos = this.pos.clone().addScaledVector(camFwd, -4.8);
+        camPos.y = this.pos.y + 1.6 + Math.sin(this.bob) * 0.08;
+        cam.position.copy(camPos);
+        const look = this.pos.clone().addScaledVector(camFwd, 2.5);
+        look.y = this.pos.y - 0.2 + this.pitch * 4;
+        cam.lookAt(look);
         this.light.position.copy(cam.position);
-        cam.lookAt(cam.position.clone().add(new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch))));
+        // character follows the player position and faces the same way
+        this.char.position.set(this.pos.x, 0, this.pos.z);
+        this.char.rotation.y = Math.PI - this.yaw;
+        const walking = moving || !!this.walkTarget;
+        this.char.position.y = walking ? Math.abs(Math.sin(this.bob)) * 0.08 : 0;
       } else {
         const t = this.sucked.g.position;
+        // P4: character turns to face the portal and shrinks into the vortex
+        const dx = t.x - this.char.position.x, dz = t.z - this.char.position.z;
+        this.char.rotation.y = Math.atan2(dx, dz);
+        this.char.scale.setScalar(Math.max(0.05, 1 - cam.position.distanceTo(t) / 6));
         cam.position.lerp(t, 1 - Math.exp(-8 * dt)); cam.rotation.z += 10 * dt;
         cam.fov = Math.max(28, cam.fov - 80 * dt); cam.updateProjectionMatrix();
         if (!this.done && cam.position.distanceTo(t) < 0.45) { this.done = true; this.cb.onEnter && this.cb.onEnter(this.sucked.id); }
