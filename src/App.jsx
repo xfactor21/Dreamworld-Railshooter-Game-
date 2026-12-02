@@ -149,16 +149,30 @@ function Cards({ segments, onDone, playClip }) {
   // frames play across the beat's hold duration with 0.4s crossfades, then
   // rest on the last frame until the user taps. Tap/skip behavior is unchanged.
   const [fi, setFi] = useState(0);
+  // Slide beats (the n1 outro): the two frames stack as one tall strip and
+  // slide DOWN — A exits at the bottom, B slides in from the top — so they
+  // read as one long image. A holds ~1s, slides ~1.2s, B holds until tap.
+  // Per-beat option (b.slide, exactly 2 frames); other multi-frame beats
+  // keep their crossfades.
+  const [slid, setSlid] = useState(false);
   const seg = segments[si], beats = seg.beats, b = beats[Math.min(i, beats.length - 1)] || { text: '' }, sp = SPEAKERS[b.speaker] || { name: '', color: '#9ca3af' };
   // Frames: plain strings are centered stills; {src, pos} stills carry a
   // portrait focal point (object-position x%). Stills render full-bleed
   // (cover) on every screen — on portrait the focal point keeps the subject
   // in the visible slice instead of letterboxing the frame into a small band.
   const frames = b.img ? (Array.isArray(b.img) ? b.img : [b.img]).map((f) => (typeof f === 'string' ? { src: f, pos: '50' } : f)) : [];
+  const isSlide = !!(b.slide && frames.length === 2);
+  // Narration sits at the TOP for Chris (and other speakers) and at the
+  // BOTTOM for Ego — the P5 dialogue convention — so the text never covers
+  // a center-framed subject's face (n1 beat 2's centered text sat over Ego's
+  // hood). Applies to every cutscene beat, with or without a still.
+  const atTop = b.speaker !== 'ego';
   const nextSeg = () => { if (si < segments.length - 1) { setSi(si + 1); setI(0); } else onDone(); };
   useEffect(() => { setN(0); const id = setInterval(() => setN((x) => Math.min(b.text.length, x + 2)), 28); return () => clearInterval(id); }, [si, i]);
   useEffect(() => {
     setFi(0);
+    setSlid(false);
+    if (isSlide) { const t = setTimeout(() => setSlid(true), 1000); return () => clearTimeout(t); }
     if (!b.img || !Array.isArray(b.img) || b.img.length <= 1) return;
     const step = ((b.hold || 3) * 1000) / b.img.length;
     const id = setInterval(() => setFi((x) => Math.min(x + 1, b.img.length - 1)), step);
@@ -171,21 +185,35 @@ function Cards({ segments, onDone, playClip }) {
   if (seg.cutscene && seg.cutscene.src && !fail[si]) return (
     <div className="absolute inset-0 z-40 bg-black"><video src={seg.cutscene.src} autoPlay playsInline onEnded={nextSeg} onError={() => setFail({ ...fail, [si]: true })} className="w-full h-full object-cover" /><button onClick={nextSeg} className="absolute top-4 right-4 px-3 py-2 rounded-xl bg-black/60 border border-white/30 text-xs font-bold">SKIP ▶▶</button></div>);
   return (
-    <div onClick={tap} className="absolute inset-0 z-40 flex flex-col items-center justify-center px-8 text-center bg-black cursor-pointer">
+    <div onClick={tap} className="absolute inset-0 z-40 bg-black cursor-pointer">
       {frames.length > 0 && (
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          {frames.map((f, k) => (
-            <img key={k} src={f.src} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" style={{ opacity: k === fi ? 1 : 0, transition: 'opacity 0.4s ease', objectPosition: `${f.pos}% center` }} />
-          ))}
+          {isSlide ? (
+            // One tall strip, B on top and A below, 200% tall. It starts
+            // translated up one frame (A visible) and slides down to 0 (B
+            // visible): A exits at the bottom, B enters from the top, with
+            // no gap at the join — the two frames read as one long image.
+            <div className="absolute left-0 top-0 w-full" style={{ height: '200%', transform: slid ? 'translateY(0)' : 'translateY(-50%)', transition: 'transform 1.2s ease-in-out' }}>
+              {[...frames].reverse().map((f, k) => (
+                <img key={k} src={f.src} alt="" draggable={false} className="h-1/2 w-full object-cover" style={{ objectPosition: `${f.pos}% center` }} />
+              ))}
+            </div>
+          ) : (
+            frames.map((f, k) => (
+              <img key={k} src={f.src} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" style={{ opacity: k === fi ? 1 : 0, transition: 'opacity 0.4s ease', objectPosition: `${f.pos}% center` }} />
+            ))
+          )}
           <div className="absolute inset-0 bg-black/35" />
+          {/* Stronger scrim behind the narration edge so the text reads over bright parts of the still. */}
+          <div className={`absolute inset-x-0 h-64 pointer-events-none ${atTop ? 'top-0 bg-gradient-to-b from-black/70 via-black/30 to-transparent' : 'bottom-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent'}`} />
         </div>
       )}
-      <div className="relative">
+      <div className={`absolute left-0 right-0 px-8 text-center ${atTop ? 'top-16' : 'bottom-16'}`}>
         <p className="text-xs font-black tracking-[0.3em] uppercase mb-4" style={{ color: sp.color, textShadow: '0 1px 8px rgba(0,0,0,0.9)' }}>{sp.name}</p>
-        <p className="text-xl leading-relaxed text-gray-100 max-w-md min-h-[8rem]" style={{ fontStyle: b.speaker === 'chris' ? 'italic' : 'normal', textShadow: '0 1px 10px rgba(0,0,0,0.95), 0 0 24px rgba(0,0,0,0.8)' }}>{b.text.slice(0, n)}</p>
+        <p className="text-xl leading-relaxed text-gray-100 max-w-md mx-auto min-h-[8rem]" style={{ fontStyle: b.speaker === 'chris' ? 'italic' : 'normal', textShadow: '0 1px 10px rgba(0,0,0,0.95), 0 0 24px rgba(0,0,0,0.8)' }}>{b.text.slice(0, n)}</p>
         {b.sign && n >= b.text.length && <p className="mt-2 text-sm font-black tracking-widest text-[#00f3ff]" style={{ textShadow: '0 1px 8px rgba(0,0,0,0.9)' }}>✕ SIGN NOTICED: {b.sign}</p>}
       </div>
-      <p className="absolute bottom-10 text-[11px] text-gray-500 tracking-widest">TAP TO CONTINUE</p>
+      <p className="absolute bottom-10 left-0 right-0 text-center text-[11px] text-gray-500 tracking-widest">TAP TO CONTINUE</p>
       <button onClick={(e) => { e.stopPropagation(); onDone(); }} className="absolute top-4 right-4 px-3 py-2 rounded-xl bg-white/5 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>
     </div>);
 }

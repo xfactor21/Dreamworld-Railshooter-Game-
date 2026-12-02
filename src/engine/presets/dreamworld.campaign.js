@@ -46,7 +46,11 @@ export const SPEAKERS = {
   doorknob: { name: 'The Doorknob', color: '#ffaa00' }, automaton: { name: 'The Automaton', color: '#ff007f' }, leviathan: { name: 'Overmind', color: '#00f3ff' },
   chronos: { name: 'Chronos', color: '#ffaa00' }, seraph: { name: 'Seraph', color: '#b700ff' }, pendulum: { name: 'The Pendulum', color: '#ffaa00' },
 };
-const B = (speaker, text, hold, img) => ({ speaker, text, ...(hold ? { hold } : {}), ...(img ? { img } : {}) });
+const B = (speaker, text, hold, img, opts) => ({ speaker, text, ...(hold ? { hold } : {}), ...(img ? { img } : {}), ...(opts || {}) });
+// Slide option (opts.slide): a multi-frame beat whose frames stack as one tall
+// strip and slide DOWN — first frame exits at the bottom, next slides in from
+// the top — so the frames read as one long image instead of crossfading.
+// Only the beats that set it slide; every other multi-frame beat crossfades.
 const sign = (text, s) => ({ speaker: 'chris', text, sign: s, hold: 4.6 });
 const signLines = (n) => [
   { id: `n${n}-sign-1`, when: { type: 'pickup', item: 'signs', count: 1 }, speaker: 'ego', text: 'One.' },
@@ -172,7 +176,7 @@ const quest4 = {
 
 /** One entry per night. offer = upgrade ids to choose from after beating the boss. cutscene.src: put a video URL here when you have one. */
 export const NIGHTS = [
-  { id: 1, world: 1, day: DAYS[0], title: 'NIGHT ONE: THE BURROW FLOOR', cutscene: { id: 'cs-n1-intro', src: '' }, intro: [B('chris', 'Night one. The Burrow Floor, where every fall ends.', 3.6, [F(IMG(csN1a), 50), F(IMG(csN1b), 50)]), B('ego', 'There is a rail running through the dark. Old. Unused. If I find parts, a cart can ride it up.', 4.6, F(IMG(csN2), 65))], quest: quest1, offer: ['armor', 'capacitor', 'weapon-hardened'], outro: [B('chris', 'One layer up. I can almost feel the mattress.', 3.4, [F(IMG(csN1oa), 50), F(IMG(csN1ob), 60)])] },
+  { id: 1, world: 1, day: DAYS[0], title: 'NIGHT ONE: THE BURROW FLOOR', cutscene: { id: 'cs-n1-intro', src: '' }, intro: [B('chris', 'Night one. The Burrow Floor, where every fall ends.', 3.6, [F(IMG(csN1a), 50), F(IMG(csN1b), 50)]), B('ego', 'There is a rail running through the dark. Old. Unused. If I find parts, a cart can ride it up.', 4.6, F(IMG(csN2), 65))], quest: quest1, offer: ['armor', 'capacitor', 'weapon-hardened'], outro: [B('chris', 'One layer up. I can almost feel the mattress.', 3.4, [F(IMG(csN1oa), 50), F(IMG(csN1ob), 60)], { slide: true })] },
   { id: 2, world: 2, day: DAYS[1], title: 'NIGHT TWO: THE NEON VOID', cutscene: { id: 'cs-n2-intro', src: '' }, intro: [B('chris', 'Night two. The Neon Void. Too bright to see by.', 3.4), B('ego', 'No floor. Only distance. The cart needs a brake and I need to remember how to stop.', 4.4)], quest: quest2, offer: ['weapon-splash', 'repair', 'weapon-twin'], outro: [B('ego', 'The glass is thinner up here. I can see my reflection moving without me.', 4.6)] },
   { id: 3, world: 3, day: DAYS[2], title: 'NIGHT THREE: THE CLOCKWORK TOWER', cutscene: { id: 'cs-n3-intro', src: '' }, intro: [B('chris', 'Night three. Every second is a staircase.', 3.4), B('ego', 'Tick. Tock. I never made it this far before the alarm.', 3.6)], quest: quest3, offer: ['weapon-pierce', 'armor', 'weapon-homing'], outro: [B('chris', 'Almost morning, Ego. Almost.', 3)] },
   { id: 4, world: 4, day: DAYS[3], title: 'NIGHT FOUR: THE MONOLITH', cutscene: { id: 'cs-n4-intro', src: '' }, intro: [B('chris', 'The last layer. The core of the dream. It knows your name.', 4), B('ego', 'Then it can say it to my face.', 2.6)], quest: quest4, offer: [], outro: [] },
