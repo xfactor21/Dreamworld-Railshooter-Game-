@@ -117,50 +117,136 @@ export class Omni3DEngine {
     this.locomotion=new UniversalLocomotionController(this.camera,this.railCurve);
     this.locomotion.baseRailSpeed=this.cfg.baseSpeed;
     this.cockpit=new THREE.Group();
-    const m1=new THREE.MeshStandardMaterial({color:0x111111,emissive:this.cfg.primaryColor,emissiveIntensity:0.8});
-    const m2=new THREE.MeshStandardMaterial({color:0x111111,emissive:this.cfg.secondaryColor,emissiveIntensity:0.8});
+    const m1=new THREE.MeshStandardMaterial({color:0x111111,emissive:this.cfg.primaryColor,emissiveIntensity:0.45});
+    const m2=new THREE.MeshStandardMaterial({color:0x111111,emissive:this.cfg.secondaryColor,emissiveIntensity:0.45});
     const lg=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.24,0.92),m1); lg.position.set(-0.78,-0.45,-1.1);
     const rg=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.24,0.92),m2); rg.position.set(0.78,-0.45,-1.1);
     this.cockpit.add(lg,rg); this.scene.add(this.cockpit); this._buildCart();
     this._buildCockpitFurniture();
   }
   // P7: permanent cart hood/front + procedural hands (cockpit furniture, not owned parts).
+  // Hands live on layer 1 with their own small studio lights: the pink player
+  // light at the camera (decay 0) + bloom used to wash the dark gloves into
+  // white/pink blobs. Layer 1 keeps the flood off them, so the glove reads
+  // dark with real form, and only the small pink accents glow.
   _buildCockpitFurniture(){
     const P=this.cfg.primaryColor, Q=this.cfg.secondaryColor;
     const pink=new THREE.MeshStandardMaterial({color:P,emissive:P,emissiveIntensity:1.2,metalness:0.5,roughness:0.3});
     const cyan=new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:1.2,metalness:0.5,roughness:0.3});
-    // Hood: sloping front panel at the bottom of the view, pink trim + small X on the trim.
+    // Dim glow variants for the hood: full-strength emissive at this range
+    // blooms into a white wash that eats the rivets, lamps and panel edges.
+    const pinkDim=new THREE.MeshStandardMaterial({color:P,emissive:P,emissiveIntensity:0.35,metalness:0.5,roughness:0.3});
+    const cyanDim=new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:0.5,metalness:0.5,roughness:0.3});
+    const cyanMid=new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:0.6,metalness:0.5,roughness:0.3});
+    const steel=new THREE.MeshStandardMaterial({color:0x8a93a8,emissive:0x222633,emissiveIntensity:0.4,metalness:0.9,roughness:0.35});
+    const rivetMat=new THREE.MeshStandardMaterial({color:0xc0c8d8,emissive:0x333a4a,emissiveIntensity:0.5,metalness:0.9,roughness:0.3});
+    const darkPanel=new THREE.MeshBasicMaterial({color:0x12081c});
+    const frameMat=new THREE.MeshBasicMaterial({color:0x2e1f3d});
+    // Hood: a real cart front at the bottom of the view — wide panel with angled
+    // side wings, rivets along the top, a glowing X on the face, twin headlamps,
+    // a bumper bar + under-glow, and struts tying it to the side rails.
     // Top edge sits above the dialogue banner (NDC ~-0.47) so the trim stays visible while lines play.
     // Panel is MeshBasicMaterial (unlit) — the pink player light at the camera would wash a lit dark panel magenta.
-    // The X is small and rides the trim line: a full-size X on the panel face would sit behind the banner.
     const hood=new THREE.Group(); hood.position.set(0,-0.60,-1.3); hood.rotation.x=-0.5;
-    const panel=new THREE.Mesh(new THREE.BoxGeometry(2.1,0.28,0.06),new THREE.MeshBasicMaterial({color:0x0d0512}));
+    // Muted frame behind the panel so the cart front has a readable silhouette.
+    const frame=new THREE.Mesh(new THREE.BoxGeometry(2.38,0.42,0.02),frameMat);
+    frame.position.set(0,0,-0.015); hood.add(frame);
+    const panel=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.34,0.06),darkPanel);
     hood.add(panel);
-    const trim=new THREE.Mesh(new THREE.BoxGeometry(2.1,0.03,0.02),new THREE.MeshStandardMaterial({color:P,emissive:P,emissiveIntensity:0.8,metalness:0.5,roughness:0.3}));
-    trim.position.set(0,0.14,0.04); hood.add(trim);
-    const x1=new THREE.Mesh(new THREE.BoxGeometry(0.14,0.03,0.02),new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:1.0,metalness:0.5,roughness:0.3}));
-    x1.position.set(0,0.14,0.05); x1.rotation.z=0.785; hood.add(x1);
-    const x2=new THREE.Mesh(new THREE.BoxGeometry(0.14,0.03,0.02),new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:1.0,metalness:0.5,roughness:0.3}));
-    x2.position.set(0,0.14,0.05); x2.rotation.z=-0.785; hood.add(x2);
+    // Side wings: the cart front wraps around toward the rails.
+    for(const s of [-1,1]){
+      const wing=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.30,0.06),new THREE.MeshBasicMaterial({color:0x1a0f24}));
+      wing.position.set(s*1.28,0.01,-0.14); wing.rotation.y=s*-0.55; hood.add(wing);
+      const edge=new THREE.Mesh(new THREE.BoxGeometry(0.03,0.30,0.02),pinkDim);
+      edge.position.set(s*1.44,0.01,-0.28); edge.rotation.y=s*-0.55; hood.add(edge);
+      // Strut from the panel end up to the glowing side rail.
+      const strut=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.34,0.05),steel);
+      strut.position.set(s*1.12,0.22,-0.10); strut.rotation.z=s*-0.7; hood.add(strut);
+    }
+    const trim=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.025,0.02),pinkDim);
+    trim.position.set(0,0.17,0.04); hood.add(trim);
+    // Rivets along the top edge of the panel.
+    for(let i=0;i<7;i++){
+      const r=new THREE.Mesh(new THREE.SphereGeometry(0.028,8,6),rivetMat);
+      r.position.set(-0.96+i*0.32,0.115,0.04); hood.add(r);
+    }
+    // Glowing X on the panel face, flanked by twin headlamps.
+    const x1=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.035,0.02),cyanMid);
+    x1.position.set(0,-0.01,0.04); x1.rotation.z=0.785; hood.add(x1);
+    const x2=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.035,0.02),cyanMid);
+    x2.position.set(0,-0.01,0.04); x2.rotation.z=-0.785; hood.add(x2);
+    for(const s of [-1,1]){
+      const bezel=new THREE.Mesh(new THREE.TorusGeometry(0.055,0.018,8,16),steel);
+      bezel.position.set(s*0.82,-0.06,0.04); hood.add(bezel);
+      const lamp=new THREE.Mesh(new THREE.SphereGeometry(0.04,10,8),new THREE.MeshStandardMaterial({color:0xffe08a,emissive:0xffe08a,emissiveIntensity:0.9,metalness:0.2,roughness:0.3}));
+      lamp.position.set(s*0.82,-0.06,0.045); hood.add(lamp);
+    }
+    // Bumper bar + cyan under-glow along the bottom edge.
+    const bumper=new THREE.Mesh(new THREE.BoxGeometry(2.0,0.045,0.05),steel);
+    bumper.position.set(0,-0.185,0.03); hood.add(bumper);
+    const under=new THREE.Mesh(new THREE.BoxGeometry(2.0,0.02,0.02),cyanDim);
+    under.position.set(0,-0.16,0.045); hood.add(under);
     this.cockpit.add(hood); this.hood=hood;
-    // Hands: dark glove, palm + curled fingers + thumb + glowing cuff.
+    // Hands: dark gloves with real fingers — two-segment curled fingers with
+    // knuckles, a two-segment thumb, pink fingertip caps, a glowing cuff ring
+    // with a small X, and a forearm sleeve so the hand reads as attached.
     // Raised clear of the dialogue banner (top edge NDC ~-0.47) and scaled to read as hands, not blobs.
+    const glove=new THREE.MeshStandardMaterial({color:0x241028,emissive:0x000000,emissiveIntensity:0,roughness:0.55,metalness:0.25});
+    const knuckleMat=new THREE.MeshStandardMaterial({color:0x45205a,emissive:0x000000,emissiveIntensity:0,roughness:0.5,metalness:0.3});
+    const tipMat=new THREE.MeshStandardMaterial({color:P,emissive:P,emissiveIntensity:1.0,metalness:0.4,roughness:0.35});
     const mkHand=(side,cuffMat)=>{
       const g=new THREE.Group();
-      const glove=new THREE.MeshStandardMaterial({color:0x2a1230,emissive:0x30102e,emissiveIntensity:0.4,roughness:0.6,metalness:0.3});
-      const palm=new THREE.Mesh(new THREE.SphereGeometry(0.11,14,12),glove); palm.scale.set(1,1.35,0.65); g.add(palm);
-      for(let i=0;i<4;i++){ const f=new THREE.Mesh(new THREE.CapsuleGeometry(0.028,0.09,4,8),glove); f.position.set(-0.06+i*0.04,0.15,-0.02); f.rotation.x=-0.6; g.add(f); }
-      const thumb=new THREE.Mesh(new THREE.CapsuleGeometry(0.03,0.08,4,8),glove); thumb.position.set(side*0.11,0.02,0.03); thumb.rotation.z=side*0.7; g.add(thumb);
-      const cuff=new THREE.Mesh(new THREE.CylinderGeometry(0.11,0.12,0.09,12),cuffMat); cuff.position.set(0,-0.17,0); g.add(cuff);
+      // Forearm sleeve entering from the bottom corner.
+      const sleeve=new THREE.Mesh(new THREE.CylinderGeometry(0.085,0.115,0.30,12),glove);
+      sleeve.position.set(-side*0.03,-0.32,0.06); sleeve.rotation.x=0.35; sleeve.rotation.z=side*0.12; g.add(sleeve);
+      const palm=new THREE.Mesh(new THREE.SphereGeometry(0.095,14,12),glove); palm.scale.set(1,1.3,0.6); g.add(palm);
+      const heel=new THREE.Mesh(new THREE.SphereGeometry(0.07,12,10),glove); heel.scale.set(1,0.7,0.6); heel.position.set(0,-0.10,0.01); g.add(heel);
+      // Fingers, inner (index) to outer (pinky): middle longest, pinky shortest.
+      // Each finger: knuckle + proximal segment + curled distal segment + pink tip.
+      const fingers=[{x:-0.055,len:1.00},{x:-0.019,len:1.12},{x:0.019,len:1.05},{x:0.056,len:0.82}];
+      for(const f of fingers){
+        const fx=f.x*side, fl=f.len;
+        const k=new THREE.Mesh(new THREE.SphereGeometry(0.030,10,8),knuckleMat); k.position.set(fx,0.115,-0.01); g.add(k);
+        const prox=new THREE.Mesh(new THREE.CapsuleGeometry(0.026,0.055*fl,4,8),glove);
+        prox.position.set(fx,0.155*fl,-0.025); prox.rotation.x=-0.45; g.add(prox);
+        const dist=new THREE.Mesh(new THREE.CapsuleGeometry(0.023,0.045*fl,4,8),glove);
+        dist.position.set(fx,0.205*fl,-0.075); dist.rotation.x=-1.05; g.add(dist);
+        const tip=new THREE.Mesh(new THREE.SphereGeometry(0.021,8,6),tipMat);
+        tip.position.set(fx,0.225*fl,-0.115); g.add(tip);
+      }
+      // Thumb: two segments on the inner side, angled across the palm.
+      const tk=new THREE.Mesh(new THREE.SphereGeometry(0.030,10,8),knuckleMat); tk.position.set(-side*0.095,0.01,0.03); g.add(tk);
+      const th1=new THREE.Mesh(new THREE.CapsuleGeometry(0.027,0.05,4,8),glove);
+      th1.position.set(-side*0.115,0.05,0.05); th1.rotation.z=side*0.9; th1.rotation.x=-0.35; g.add(th1);
+      const th2=new THREE.Mesh(new THREE.CapsuleGeometry(0.024,0.04,4,8),glove);
+      th2.position.set(-side*0.135,0.095,0.03); th2.rotation.z=side*1.25; th2.rotation.x=-0.7; g.add(th2);
+      const thTip=new THREE.Mesh(new THREE.SphereGeometry(0.021,8,6),tipMat);
+      thTip.position.set(-side*0.15,0.125,0.01); g.add(thTip);
+      // Cuff: dark ring, glowing trim, small X on the outer face.
+      const cuff=new THREE.Mesh(new THREE.CylinderGeometry(0.105,0.12,0.09,12),glove); cuff.position.set(0,-0.19,0); g.add(cuff);
+      const cuffTrimMat=new THREE.MeshStandardMaterial({color:cuffMat.color,emissive:cuffMat.color,emissiveIntensity:0.7,metalness:0.5,roughness:0.3});
+      const cuffTrim=new THREE.Mesh(new THREE.TorusGeometry(0.108,0.012,8,20),cuffTrimMat);
+      cuffTrim.position.set(0,-0.145,0); cuffTrim.rotation.x=Math.PI/2; g.add(cuffTrim);
+      const cx1=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.012,0.01),tipMat);
+      cx1.position.set(side*0.105,-0.19,0); cx1.rotation.z=0.785; cx1.rotation.y=side*Math.PI/2; g.add(cx1);
+      const cx2=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.012,0.01),tipMat);
+      cx2.position.set(side*0.105,-0.19,0); cx2.rotation.z=-0.785; cx2.rotation.y=side*Math.PI/2; g.add(cx2);
+      // Layer 1: only the hands' own studio lights touch these meshes.
+      g.traverse((o)=>{ if(o.isMesh) o.layers.set(1); });
       return g;
     };
     this.handL=mkHand(-1,cyan); this.handR=mkHand(1,pink);
-    this.handL.scale.setScalar(0.72); this.handR.scale.setScalar(0.72);
+    this.handL.scale.setScalar(0.66); this.handR.scale.setScalar(0.66);
     this.handL.position.set(-0.34,-0.30,-1.2); this.handL.rotation.set(0.15,0.3,0.1);
     this.handR.position.set(0.34,-0.30,-1.2); this.handR.rotation.set(0.15,-0.3,-0.1);
     this.handL.userData.rest={x:-0.34,y:-0.30,z:-1.2,rx:0.15};
     this.handR.userData.rest={x:0.34,y:-0.30,z:-1.2,rx:0.15};
     this.cockpit.add(this.handL,this.handR);
+    // Studio lights for the hands (layer 1 only): cool key from above-front
+    // for form, faint pink rim from below to tie into the palette.
+    this.camera.layers.enable(1);
+    const key=new THREE.PointLight(0xdfe6ff,3.0,4,1); key.position.set(0,0.55,-0.5); key.layers.set(1); this.cockpit.add(key);
+    const rim=new THREE.PointLight(0xff2e88,1.2,4,1); rim.position.set(0,-0.55,-0.9); rim.layers.set(1); this.cockpit.add(rim);
     this.throwT=0; this.THROW_DUR=0.16;
   }
   // P7: throw animation — right hand swings up + forward on fire, then returns.
