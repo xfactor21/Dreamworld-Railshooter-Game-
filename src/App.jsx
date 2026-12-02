@@ -97,9 +97,37 @@ export default function App() {
   const [line, setLine] = useState(null), lineTimer = useRef(null);
   const [mode, setMode] = useState('free'), [night, setNight] = useState(0), [owned, setOwned] = useState([]), ownedRef = useRef([]);
   const [cards, setCards] = useState(null), [qstate, setQstate] = useState(null), [offer, setOffer] = useState(null), questRef = useRef(null);
-  const [save, setSave] = useState(() => { try { return JSON.parse(localStorage.getItem('xf-dreamworld-save')); } catch (e) { return null; } });
-  // Save shape: { night, owned, pendingOffer?, completed? } — night = the next night to play.
-  const persist = (n, o, extra = {}) => { const s = { night: n, owned: o, ...extra }; setSave(s); try { localStorage.setItem('xf-dreamworld-save', JSON.stringify(s)); } catch (e) { /* ignore */ } };
+  // Save v1 (localStorage 'dreamworld-save-v1'): { version:1, night, owned,
+  // pendingOffer?, completed?, bossesBeaten:[worldIds], mirrorsUnlocked:[mirrorIds], furthestNight }
+  // night = the next night to play. Mirror N is unlocked iff boss N is beaten.
+  const SAVE_KEY = 'dreamworld-save-v1', SAVE_KEY_OLD = 'xf-dreamworld-save';
+  const toV1 = (s) => s ? { version: 1, night: s.night ?? 0, owned: s.owned || [], pendingOffer: s.pendingOffer, completed: !!s.completed, bossesBeaten: s.bossesBeaten || [], mirrorsUnlocked: s.mirrorsUnlocked || s.bossesBeaten || [], furthestNight: s.furthestNight ?? s.night ?? 0 } : null;
+  const loadSave = () => {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw) return toV1(JSON.parse(raw));
+      const old = localStorage.getItem(SAVE_KEY_OLD);
+      if (old) { const v1 = toV1(JSON.parse(old)); try { localStorage.setItem(SAVE_KEY, JSON.stringify(v1)); } catch (e) { /* ignore */ } return v1; }
+    } catch (e) { /* ignore */ }
+    return null;
+  };
+  const [save, setSave] = useState(loadSave);
+  const saveRef = useRef(save); saveRef.current = save;
+  const mirrorUnlocked = (sv, id) => ((sv && (sv.mirrorsUnlocked || sv.bossesBeaten)) || []).includes(id);
+  const persist = (n, o, extra = {}, base) => {
+    const prev = base || saveRef.current || {};
+    const s = { version: 1, night: n, owned: o, bossesBeaten: prev.bossesBeaten || [], mirrorsUnlocked: prev.mirrorsUnlocked || prev.bossesBeaten || [], furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, n), ...extra };
+    setSave(s); try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+    return s;
+  };
+  // Record a boss win (story AND free mode): beating boss N unlocks Mirror N.
+  const recordBossWin = (bossId, base) => {
+    const prev = base || saveRef.current || { night: 0, owned: ownedRef.current || [] };
+    const bossesBeaten = [...new Set([...(prev.bossesBeaten || []), bossId])];
+    const s = { version: 1, night: prev.night ?? 0, owned: prev.owned || [], pendingOffer: prev.pendingOffer, completed: !!prev.completed, bossesBeaten, mirrorsUnlocked: bossesBeaten, furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, prev.night ?? 0) };
+    setSave(s); try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+    return s;
+  };
   const setOwnedBoth = (o) => { ownedRef.current = o; setOwned(o); };
   // Single voice-playback path for Narrator lines AND cutscene cards (S3/S4): muted or voice-off = silent.
   // No audio files in the repo yet, so this stays silent until OMNI_AUDIO_BASE is set; a missing file never crashes.
@@ -141,13 +169,14 @@ export default function App() {
 
   const startLevel = (id) => { setLine(null); setLevel(id); setRunId((n) => n + 1); setScreen('gameplay'); };
   // S2: the effective progress at the results screen — a win advances the save (offer pending / story done), a loss keeps the current night.
-  const persistResult = (won) => {
-    if (won && night < 3) persist(night + 1, ownedRef.current, { pendingOffer: NIGHTS[night].offer });
-    else if (won) persist(4, ownedRef.current, { completed: true });
-    else persist(night, ownedRef.current);
+  const persistResult = (won, base) => {
+    if (won && night < 3) persist(night + 1, ownedRef.current, { pendingOffer: NIGHTS[night].offer }, base);
+    else if (won) persist(4, ownedRef.current, { completed: true }, base);
+    else persist(night, ownedRef.current, {}, base);
   };
   // Record the win the moment the ride ends, so quitting here never replays a won night.
-  const finish = (s, won) => { if (mode === 'story' && won) persistResult(true); setResult({ ...s, won }); setScreen('results'); };
+  // A win also records the boss beaten (both modes) — beating boss N unlocks Mirror N.
+  const finish = (s, won) => { let base = saveRef.current; if (won) base = recordBossWin(level, base); if (mode === 'story' && won) persistResult(true, base); setResult({ ...s, won }); setScreen('results'); };
 
   useEffect(() => {
     if ((screen !== 'hallway' && screen !== 'gameplay' && screen !== 'quest') || !mountRef.current) return;
