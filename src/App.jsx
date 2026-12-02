@@ -1,6 +1,40 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Zap, AlertTriangle, ArrowLeft, Award, Compass, Settings as SettingsIcon, Skull } from 'lucide-react';
 import { Omni3DEngine, MirrorHub, QuestScene, buildXFactorRig, applyUpgrades, resolveConfig, UPGRADES, ABILITIES, VERSION as ENGINE_VERSION } from './engine/index.js';
+import { MenuParallax } from './engine/menuParallax.js';
+import wordmarkB64 from './assets/wordmark.png.b64?raw';
+
+// Menu wordmark: Chris's "xFactor in Dreamworld" art, white-keyed to transparent
+// (flood-fill + counters, 1px choke, 0.6 blur) with the grey letter fill lifted
+// to light gunmetal so it reads on the dark menu — the pink/purple lightning
+// is untouched. Embedded as base64 (same mechanism as the xFactor GLB) so the
+// single-file build carries it.
+const WORDMARK_SRC = 'data:image/png;base64,' + wordmarkB64;
+
+/** Title-screen background: the procedural 4-layer parallax canvas (z-0) behind
+ * the menu UI. The zoom/fade of the start transition is CSS on this wrapper —
+ * the canvas keeps animating underneath for the whole transition. */
+function MenuParallaxBg({ leaving }) {
+  const canvasRef = useRef(null);
+  const reducedRef = useRef(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const px = new MenuParallax(canvasRef.current);
+    px.start();
+    const onMove = (e) => px.setPointer((e.clientX / window.innerWidth) * 2 - 1, (e.clientY / window.innerHeight) * 2 - 1);
+    window.addEventListener('pointermove', onMove, { passive: true });
+    return () => { window.removeEventListener('pointermove', onMove); px.stop(); };
+  }, []);
+  const reduced = reducedRef.current;
+  return (
+    <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none" style={{
+      transform: leaving && !reduced ? 'scale(1.35)' : 'scale(1)',
+      opacity: leaving ? 0 : 1,
+      transition: leaving ? 'transform 3s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 1.8s ease-in 0.9s' : 'none',
+    }}>
+      <canvas ref={canvasRef} className="block h-full w-full" aria-hidden="true" />
+    </div>
+  );
+}
 
 const BUILD = '0.01'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
@@ -157,6 +191,19 @@ export default function App() {
   const [prompt, setPrompt] = useState(HUB_PROMPT);
   const [confirmNew, setConfirmNew] = useState(false);
   const [mirrorHint, setMirrorHint] = useState(false);
+  // Start transition: on New Game / Continue the menu UI fades out fast while
+  // the parallax background keeps animating, zooms in (scale 1 -> 1.35) and
+  // fades out over ~3s, then the game starts as normal. Reduced-motion skips
+  // the zoom (fade only). Fallback per Chris: plain 3s fade if the zoom ever
+  // looks bad — the zoom is the shipped version unless the render says otherwise.
+  const [leaving, setLeaving] = useState(false);
+  const leaveTimer = useRef(null);
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+  const startWithTransition = (fn) => {
+    if (leaving) return;
+    setLeaving(true);
+    leaveTimer.current = setTimeout(() => { setLeaving(false); fn(); }, 3000);
+  };
   const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, voice: true, allowSkip: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true, questControl: 'stick' });
   const [pauseOpen, setPauseOpen] = useState(false);
   // Pause the live scene (quest hub or rail ride) while the quick-settings
@@ -247,26 +294,27 @@ export default function App() {
       )}
 
       {screen === 'landing' && (
-        <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 py-12 g-bg">
-          <div className="text-center mt-10 space-y-3">
-            <h1 className="text-6xl font-black tracking-tighter g-title">xFactor</h1>
-            <p className="text-sm font-extrabold tracking-[0.38em] text-[#00f3ff] uppercase">IN DREAMWORLD</p>
+        <>
+        <MenuParallaxBg leaving={leaving} />
+        <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 py-12" style={{ opacity: leaving ? 0 : 1, transition: 'opacity 0.5s ease', pointerEvents: leaving ? 'none' : 'auto' }}>
+          <div className="text-center mt-6 w-full max-w-[560px]">
+            <img src={WORDMARK_SRC} alt="xFactor in Dreamworld" draggable={false} className="w-full h-auto" style={{ filter: 'drop-shadow(0 0 22px rgba(216,180,254,0.28)) drop-shadow(0 2px 10px rgba(0,0,0,0.55))' }} />
           </div>
           <div className="w-full max-w-xs space-y-4">
             {confirmNew ? (
               <div className="w-full p-4 rounded-2xl bg-[#110622] border border-[#ff007f]/50 text-center space-y-3">
                 <p className="text-sm font-bold">Start over? Your Night {save.night + 1} progress will be replaced.</p>
                 <div className="flex gap-2">
-                  <button onClick={() => { setConfirmNew(false); beginStory(null); }} className="flex-1 py-3 rounded-xl g-btn text-white font-black tracking-widest text-sm active:scale-95">START OVER</button>
+                  <button onClick={() => { setConfirmNew(false); startWithTransition(() => beginStory(null)); }} className="flex-1 py-3 rounded-xl g-btn text-white font-black tracking-widest text-sm active:scale-95">START OVER</button>
                   <button onClick={() => setConfirmNew(false)} className="flex-1 py-3 rounded-xl bg-[#180a2e] border border-white/20 font-bold tracking-widest text-sm active:scale-95">KEEP PLAYING</button>
                 </div>
               </div>
             ) : (
-              <button onClick={() => { if (save) setConfirmNew(true); else beginStory(null); }} className="w-full py-4 rounded-2xl g-btn text-white font-black tracking-widest shadow-[0_0_30px_rgba(255,0,127,0.55)] active:scale-95 flex items-center justify-center gap-3"><Play className="w-5 h-5 fill-current" /><span>{save ? 'START NEW NIGHTMARE' : 'START NIGHTMARE'}</span></button>
+              <button onClick={() => { if (save) setConfirmNew(true); else startWithTransition(() => beginStory(null)); }} className="w-full py-4 rounded-2xl g-btn text-white font-black tracking-widest shadow-[0_0_30px_rgba(255,0,127,0.55)] active:scale-95 flex items-center justify-center gap-3"><Play className="w-5 h-5 fill-current" /><span>{save ? 'START NEW NIGHTMARE' : 'START NIGHTMARE'}</span></button>
             )}
             {save && !confirmNew && (save.completed
-              ? <button onClick={() => beginStory(null)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">STORY COMPLETE • PLAY AGAIN</button>
-              : <button onClick={() => beginStory(save)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">CONTINUE • NIGHT {save.night + 1}</button>)}
+              ? <button onClick={() => startWithTransition(() => beginStory(null))} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">STORY COMPLETE • PLAY AGAIN</button>
+              : <button onClick={() => startWithTransition(() => beginStory(save))} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">CONTINUE • NIGHT {save.night + 1}</button>)}
             <button onClick={() => setScreen('settings')} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>ENGINE SETTINGS</span></button>
           </div>
           <div className="text-center space-y-2">
@@ -279,6 +327,7 @@ export default function App() {
             <p className="text-[11px] text-gray-500">built with <span className="font-mono font-bold text-sm g-title">Dream Engine</span> by planet.X</p>
           </div>
         </div>
+        </>
       )}
 
       {screen === 'settings' && (
