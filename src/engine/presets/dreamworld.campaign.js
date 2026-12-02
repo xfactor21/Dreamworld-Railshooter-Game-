@@ -18,13 +18,27 @@ import csB4b from '../../assets/cs-prologue-beat-4b-danger.jpg.b64?raw';
 import csB4c from '../../assets/cs-prologue-beat-4c-wheel.jpg.b64?raw';
 import csB5 from '../../assets/cs-prologue-beat-5.jpg.b64?raw';
 import csB6 from '../../assets/cs-prologue-beat-6.jpg.b64?raw';
+
+// Night 1 intro stills (cs-n1-intro): 5 frames, 16:9, compressed to JPEG (each
+// <= ~300 KB, ~1.4 MB total) and embedded as base64 — same mechanism as the
+// prologue stills. Beat 1 is a 2-frame sequence (topdown fall -> Ego on the
+// rail); the outro is a 2-frame sequence (cart rising -> Chris asleep, floor
+// cracked open). Stills attach per beat via B()'s img argument;
+// cutscene.src stays '' (no video — videos are a later build).
+import csN1a from '../../assets/cs-n1-intro-beat-1a-topdown.jpg.b64?raw';
+import csN1b from '../../assets/cs-n1-intro-beat-1b-ego-back.jpg.b64?raw';
+import csN2 from '../../assets/cs-n1-intro-beat-2.jpg.b64?raw';
+import csN1oa from '../../assets/cs-n1-intro-outro-a.jpg.b64?raw';
+import csN1ob from '../../assets/cs-n1-intro-outro-b.jpg.b64?raw';
 const IMG = (b64) => 'data:image/jpeg;base64,' + b64;
 // F(src, pos): a still with a portrait focal point — object-position x% used
 // when the 16:9 frame is shown full-bleed (cover) on a portrait phone, so
 // the subject stays in the visible slice. pos is measured off the stills
 // (beat 1: Chris's head ~28%; beat 4: Ego running ~35%; beat 4b ~40%;
 // beat 4c: Ego + wheel ~40%; beat 5: Ego at the bench ~42%; beat 6: Chris
-// reaching ~45%). Plain strings default to 50% (center).
+// reaching ~45%; n1 beat 1a: Chris's head ~50%; n1 beat 1b: Ego ~50%;
+// n1 beat 2: Ego crouched ~65%; n1 outro-a: cart ~50%; n1 outro-b:
+// Chris's head ~60%). Plain strings default to 50% (center).
 const F = (src, pos) => ({ src, pos: String(pos) });
 
 export const SPEAKERS = {
@@ -158,7 +172,7 @@ const quest4 = {
 
 /** One entry per night. offer = upgrade ids to choose from after beating the boss. cutscene.src: put a video URL here when you have one. */
 export const NIGHTS = [
-  { id: 1, world: 1, day: DAYS[0], title: 'NIGHT ONE: THE BURROW FLOOR', cutscene: { id: 'cs-n1-intro', src: '' }, intro: [B('chris', 'Night one. The Burrow Floor, where every fall ends.', 3.6), B('ego', 'There is a rail running through the dark. Old. Unused. If I find parts, a cart can ride it up.', 4.6)], quest: quest1, offer: ['armor', 'capacitor', 'weapon-hardened'], outro: [B('chris', 'One layer up. I can almost feel the mattress.', 3.4)] },
+  { id: 1, world: 1, day: DAYS[0], title: 'NIGHT ONE: THE BURROW FLOOR', cutscene: { id: 'cs-n1-intro', src: '' }, intro: [B('chris', 'Night one. The Burrow Floor, where every fall ends.', 3.6, [F(IMG(csN1a), 50), F(IMG(csN1b), 50)]), B('ego', 'There is a rail running through the dark. Old. Unused. If I find parts, a cart can ride it up.', 4.6, F(IMG(csN2), 65))], quest: quest1, offer: ['armor', 'capacitor', 'weapon-hardened'], outro: [B('chris', 'One layer up. I can almost feel the mattress.', 3.4, [F(IMG(csN1oa), 50), F(IMG(csN1ob), 60)])] },
   { id: 2, world: 2, day: DAYS[1], title: 'NIGHT TWO: THE NEON VOID', cutscene: { id: 'cs-n2-intro', src: '' }, intro: [B('chris', 'Night two. The Neon Void. Too bright to see by.', 3.4), B('ego', 'No floor. Only distance. The cart needs a brake and I need to remember how to stop.', 4.4)], quest: quest2, offer: ['weapon-splash', 'repair', 'weapon-twin'], outro: [B('ego', 'The glass is thinner up here. I can see my reflection moving without me.', 4.6)] },
   { id: 3, world: 3, day: DAYS[2], title: 'NIGHT THREE: THE CLOCKWORK TOWER', cutscene: { id: 'cs-n3-intro', src: '' }, intro: [B('chris', 'Night three. Every second is a staircase.', 3.4), B('ego', 'Tick. Tock. I never made it this far before the alarm.', 3.6)], quest: quest3, offer: ['weapon-pierce', 'armor', 'weapon-homing'], outro: [B('chris', 'Almost morning, Ego. Almost.', 3)] },
   { id: 4, world: 4, day: DAYS[3], title: 'NIGHT FOUR: THE MONOLITH', cutscene: { id: 'cs-n4-intro', src: '' }, intro: [B('chris', 'The last layer. The core of the dream. It knows your name.', 4), B('ego', 'Then it can say it to my face.', 2.6)], quest: quest4, offer: [], outro: [] },
