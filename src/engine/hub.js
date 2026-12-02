@@ -41,15 +41,28 @@ export class MirrorHub {
     }
 
     const specs = Object.keys(levels).map((id, i) => [+id, i % 2 ? 5.4 : -5.4, -4 - i * 9, i % 2 ? -1 : 1]);
+    this.lockedIds = new Set(cb.lockedIds || []);
     this.portals = specs.map(([id, x, z, side]) => {
       const cfg = levels[id], g = new THREE.Group();
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.2, 16, 48), new THREE.MeshStandardMaterial({ color: cfg.primaryColor, emissive: cfg.primaryColor, emissiveIntensity: 0.9, metalness: 0.9, roughness: 0.1 }));
-      const halo = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.08, 12, 36), new THREE.MeshBasicMaterial({ color: cfg.secondaryColor, wireframe: true }));
-      const glass = new THREE.Mesh(new THREE.CircleGeometry(2.25, 48), new THREE.MeshBasicMaterial({ map: TextureFactory.createVortexPortal(cfg.primaryHex, cfg.secondaryHex), side: THREE.DoubleSide }));
+      const locked = this.lockedIds.has(id);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.2, 16, 48), new THREE.MeshStandardMaterial({ color: cfg.primaryColor, emissive: cfg.primaryColor, emissiveIntensity: locked ? 0.15 : 0.9, metalness: 0.9, roughness: 0.1 }));
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.08, 12, 36), new THREE.MeshBasicMaterial({ color: cfg.secondaryColor, wireframe: true, transparent: locked, opacity: locked ? 0.25 : 1 }));
+      const glass = new THREE.Mesh(new THREE.CircleGeometry(2.25, 48), new THREE.MeshBasicMaterial({ map: TextureFactory.createVortexPortal(cfg.primaryHex, cfg.secondaryHex), side: THREE.DoubleSide, transparent: locked, opacity: locked ? 0.3 : 1 }));
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, 0.5, 24), new THREE.MeshStandardMaterial({ color: 0x18092c, metalness: 0.85, roughness: 0.2 }));
       ped.position.y = -2.45;
-      g.add(ring, halo, glass, ped); g.position.set(x, 3.3, z); g.rotation.y = side * Math.PI / 5; sc.add(g);
-      return { g, glass, halo, id, cfg };
+      g.add(ring, halo, glass, ped);
+      let lockMark = null;
+      if (locked) {
+        lockMark = new THREE.Group();
+        const grey = new THREE.MeshStandardMaterial({ color: 0x888888, emissive: 0x222222, metalness: 0.8, roughness: 0.4 });
+        const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.09, 8, 20, Math.PI), grey); shackle.position.y = 0.28;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.18), grey); body.position.y = -0.05;
+        lockMark.add(shackle, body);
+        lockMark.position.set(0, -2.05, 0.45);
+        g.add(lockMark);
+      }
+      g.position.set(x, 3.3, z); g.rotation.y = side * Math.PI / 5; sc.add(g);
+      return { g, glass, halo, ring, id, cfg, locked, lockMark };
     });
 
     this.pos = new THREE.Vector3(0, 2.3, 9);
@@ -74,6 +87,11 @@ export class MirrorHub {
       if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 14) return;
       ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), this.camera);
       let h = ray.intersectObjects(this.portals.map((p) => p.g), true);
+      if (h.length) {
+        let o = h[0].object; while (o.parent && o.parent !== this.scene) o = o.parent;
+        const p = this.portals.find((q) => q.g === o);
+        if (p && p.locked) { this.cb.onLockedTap && this.cb.onLockedTap(p.id); }
+      }
       if (!h.length) h = ray.intersectObject(this.floor);
       if (h.length) { this.walkTarget = h[0].point.clone(); this.walkTarget.y = this.pos.y; }
     };
@@ -106,10 +124,14 @@ export class MirrorHub {
         let near = null, min = 999;
         this.portals.forEach((p) => { const d = this.pos.distanceTo(p.g.position); if (d < min) { min = d; near = p; } });
         if (near && min < 6.2) {
-          const pull = near.g.position.clone().sub(this.pos); pull.y = 0; this.pos.addScaledVector(pull.normalize(), 2.1 * dt);
-          this._prompt(`STEP CLOSER TO ENTER MIRROR ${near.id}: ${near.cfg.name.toUpperCase()}`);
+          if (near.locked) {
+            this._prompt(`MIRROR ${near.id} LOCKED — BEAT NIGHT ${near.id} TO UNLOCK`);
+          } else {
+            const pull = near.g.position.clone().sub(this.pos); pull.y = 0; this.pos.addScaledVector(pull.normalize(), 2.1 * dt);
+            this._prompt(`STEP CLOSER TO ENTER MIRROR ${near.id}: ${near.cfg.name.toUpperCase()}`);
+          }
         } else this._prompt('USE JOYSTICK OR TAP ANY MIRROR TO WALK UP & BE SUCKED IN');
-        if (near && min < 3.6) { this.sucked = near; this.audio.playPortalWarp(); this._prompt(`VORTEX LOCKED! PULLING xFACTOR INTO ${near.cfg.name.toUpperCase()}!`); }
+        if (near && min < 3.6 && !near.locked) { this.sucked = near; this.audio.playPortalWarp(); this._prompt(`VORTEX LOCKED! PULLING xFACTOR INTO ${near.cfg.name.toUpperCase()}!`); }
         cam.position.set(this.pos.x, this.pos.y + Math.sin(this.bob) * 0.08, this.pos.z);
         this.light.position.copy(cam.position);
         cam.lookAt(cam.position.clone().add(new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch))));

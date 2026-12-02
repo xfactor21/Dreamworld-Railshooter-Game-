@@ -156,6 +156,7 @@ export default function App() {
   const pickUpgrade = (id) => { const nn = night + 1, o = [...ownedRef.current, id, `sign-${nn + 1}`]; setOwnedBoth(o); setNight(nn); persist(nn, o); goCards([...segOutro(night), segDay(nn), segIntro(nn)], 'quest'); };
   const [prompt, setPrompt] = useState(HUB_PROMPT);
   const [confirmNew, setConfirmNew] = useState(false);
+  const [mirrorHint, setMirrorHint] = useState(false);
   const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, voice: true, allowSkip: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true, questControl: 'stick' });
   const [pauseOpen, setPauseOpen] = useState(false);
   // Pause the live scene (quest hub or rail ride) while the quick-settings
@@ -184,8 +185,8 @@ export default function App() {
     const el = mountRef.current;
     if (screen === 'hallway') {
       setPrompt(HUB_PROMPT);
-      const h = new MirrorHub(el, WORLDS, settingsRef.current, { onPrompt: setPrompt, onEnter: startLevel });
-      hallRef.current = h;
+      const h = new MirrorHub(el, WORLDS, settingsRef.current, { onPrompt: setPrompt, onEnter: startLevel, lockedIds: [1, 2, 3, 4].filter((id) => !mirrorUnlocked(saveRef.current, id)), onLockedTap: (id) => setPrompt(`MIRROR ${id} LOCKED — BEAT NIGHT ${id} TO UNLOCK`) });
+      hallRef.current = h; window.__xf = { ...(window.__xf || {}), hall: () => h };
       return () => { h.dispose(); hallRef.current = null; };
     }
     if (screen === 'quest') {
@@ -230,6 +231,8 @@ export default function App() {
   }, [screen, level, runId, night, mode]);
 
   const cfg = WORLDS[level];
+  const openMirrors = [1, 2, 3, 4].filter((id) => mirrorUnlocked(save, id));
+  const nextMirror = [1, 2, 3, 4].find((id) => !mirrorUnlocked(save, id));
   const cycleMode = () => engineRef.current?.setLocomotionMode(MODES[(MODES.indexOf(hud.mode) + 1) % MODES.length]);
   const acc = result && result.shotsFired > 0 ? Math.min(100, Math.round((result.shotsHit / result.shotsFired) * 100)) : 100;
 
@@ -266,7 +269,15 @@ export default function App() {
               : <button onClick={() => beginStory(save)} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">CONTINUE • NIGHT {save.night + 1}</button>)}
             <button onClick={() => setScreen('settings')} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>ENGINE SETTINGS</span></button>
           </div>
-          <div className="text-center"><p className="text-[11px] text-gray-500">built with <span className="font-mono font-bold text-sm g-title">Dream Engine</span> by planet.X</p></div>
+          <div className="text-center space-y-2">
+            {openMirrors.length === 0 ? (
+              <button onClick={() => setMirrorHint((v) => !v)} className="px-4 py-2 rounded-full bg-white/5 border border-white/15 text-gray-500 text-[11px] font-black tracking-widest active:scale-95">🔒 MIRROR HUB — BEAT NIGHT {nextMirror} TO UNLOCK</button>
+            ) : (
+              <button onClick={() => { setMode('free'); setScreen('hallway'); }} className="px-4 py-2 rounded-full bg-[#00f3ff]/10 border border-[#00f3ff]/50 text-[#00f3ff] text-[11px] font-black tracking-widest active:scale-95">◈ MIRROR HUB — {openMirrors.length} OF 4 OPEN</button>
+            )}
+            {mirrorHint && openMirrors.length === 0 && <p className="text-[11px] text-gray-400">Beat Night {nextMirror} to unlock Mirror {nextMirror}. Story mode is the way in.</p>}
+            <p className="text-[11px] text-gray-500">built with <span className="font-mono font-bold text-sm g-title">Dream Engine</span> by planet.X</p>
+          </div>
         </div>
       )}
 
@@ -316,7 +327,10 @@ export default function App() {
             <Joystick onChange={(x, y) => hallRef.current?.setMoveInput(x, y)} />
             <div className="w-full bg-[#0b0416]/90 border border-[#00f3ff]/40 p-3.5 rounded-2xl text-center space-y-2">
               <p className="text-[11px] font-black text-[#00f3ff] tracking-wider">{prompt}</p>
-              <div className="grid grid-cols-4 gap-2 pt-1">{[1, 2, 3, 4].map((id) => <button key={id} onClick={() => startLevel(id)} className="py-2 px-1 rounded-xl bg-[#160829] border border-white/15 text-[10px] font-extrabold active:scale-95">MIRROR {id}</button>)}</div>
+              <div className="grid grid-cols-4 gap-2 pt-1">{[1, 2, 3, 4].map((id) => {
+                const locked = !mirrorUnlocked(save, id);
+                return <button key={id} onClick={() => { if (locked) setPrompt(`MIRROR ${id} LOCKED — BEAT NIGHT ${id} TO UNLOCK`); else startLevel(id); }} className={`py-2 px-1 rounded-xl border text-[10px] font-extrabold active:scale-95 ${locked ? 'bg-[#0b0416]/60 border-white/10 text-gray-600' : 'bg-[#160829] border-white/15'}`}>{locked ? `🔒 MIRROR ${id}` : `MIRROR ${id}`}</button>;
+              })}</div>
             </div>
           </div>
         </div>
