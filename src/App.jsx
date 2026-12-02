@@ -241,8 +241,8 @@ export default function App() {
       {(screen === 'hallway' || screen === 'gameplay' || screen === 'quest') && <div ref={mountRef} className="absolute inset-0 z-0 touch-none" />}
       {screen === 'gameplay' && hud.damageFlash && <div className="absolute inset-0 z-20 pointer-events-none bg-red-600/35 border-4 border-[#ff0055]" />}
       {line && (screen === 'gameplay' || screen === 'results' || screen === 'quest') && (
-        <div className="absolute left-0 right-0 z-30 px-5 pointer-events-none" style={{ bottom: screen === 'gameplay' ? 150 : screen === 'quest' ? 130 : 90 }}>
-          <div className="max-w-md mx-auto text-center px-4 py-2 rounded-xl bg-black/60 border border-white/10"><span className="text-[11px] font-black tracking-widest uppercase mr-2" style={{ color: line.color || '#9ca3af' }}>{line.name}</span><span className="text-sm italic text-gray-100">{line.text}</span></div>
+        <div className="absolute left-0 right-0 z-30 px-5 pointer-events-none" style={line.speaker === 'chris' ? { top: screen === 'results' ? 16 : 108 } : { bottom: screen === 'gameplay' ? 150 : screen === 'quest' ? 130 : 90 }}>
+          <div className="max-w-lg mx-auto text-center px-4 py-3 rounded-xl bg-black/60 border" style={{ borderColor: `${line.color || '#9ca3af'}55` }}><span className="text-[13px] font-black tracking-widest uppercase mr-2" style={{ color: line.color || '#9ca3af' }}>{line.name}</span><span className="text-lg italic text-gray-100">{line.text}</span></div>
         </div>
       )}
 

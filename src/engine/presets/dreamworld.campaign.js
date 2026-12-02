@@ -2,7 +2,7 @@
 // Tonight Ego decides to stop running and build a cart to ride the old dream-rail up through four layers to the surface (waking).
 // Together they are xFactor. All lines are placeholders to rewrite. Line ids are stable so voice clips can be named after them.
 export const SPEAKERS = {
-  chris: { name: 'Chris', color: '#f3f4f6' }, ego: { name: 'Ego', color: '#00f3ff' }, voice: { name: '???', color: '#9ca3af' },
+  chris: { name: 'Chris', color: '#ff9ecf' }, ego: { name: 'Ego', color: '#00f3ff' }, voice: { name: '???', color: '#9ca3af' },
   doorknob: { name: 'The Doorknob', color: '#ffaa00' }, automaton: { name: 'The Automaton', color: '#ff007f' }, leviathan: { name: 'Overmind', color: '#00f3ff' },
   chronos: { name: 'Chronos', color: '#ffaa00' }, seraph: { name: 'Seraph', color: '#b700ff' }, pendulum: { name: 'The Pendulum', color: '#ffaa00' },
 };
