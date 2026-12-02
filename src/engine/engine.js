@@ -35,7 +35,7 @@ export const QUALITY={
   medium:{pixelRatio:1.5,landmarks:40,decoys:22,particles:450},
   high:{pixelRatio:2,landmarks:55,decoys:34,particles:700}
 };
-const TUNING={fogDensity:0.021,ambient:1.7,enemyCount:36,waveSize:4,hazardEvery:3,wakeLead:0.045,enemyFireScale:1,orbSpeedScale:1,engageRange:40};
+const TUNING={fogDensity:0.021,fogNear:15,fogFar:30,ambient:1.7,enemyCount:36,waveSize:4,hazardEvery:3,wakeLead:0.045,enemyFireScale:1,orbSpeedScale:1,engageRange:40};
 const TRACK={kind:'spiral',radius:45,wobble:18,hills:11,height:8,freq:null,rise:90,turns:3.2};
 /** Game rules: damage, scoring, combo, healing, finish line. Override per world with config.rules. */
 const RULES={playerHealth:100,damageScale:1,regen:0,comboMax:8,comboDecay:6,comboScoring:true,difficultyScoring:true,empOnKill:18,empRegen:5,orbShotScore:100,finishAt:0.985,healOnKill:{tank:12},score:{},scoring:null};
@@ -79,7 +79,11 @@ export class Omni3DEngine {
     this.audio.init(); this.audio.isMuted=!!(this.cfg.settings&&this.cfg.settings.muted); this.audio.startAmbient();
     this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(this.cfg.fogColor||0x05010d);
-    this.scene.fog=new THREE.FogExp2(this.cfg.fogColor,this.cfg.tuning.fogDensity);
+    // Darkness: only the ~15u bubble around the cart is clearly visible; the
+    // world fades to near-black beyond it. Linear fog gives a clean cutoff
+    // (FogExp2 can't — its falloff is too gentle to fully hide distant
+    // enemies). The lantern lifts the fog entirely (see setLanternFog).
+    this.scene.fog=new THREE.Fog(this.cfg.fogColor,this.cfg.tuning.fogNear,this.cfg.tuning.fogFar);
     this.camera=new THREE.PerspectiveCamera(74,window.innerWidth/window.innerHeight,0.1,800);
     this.renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
     this.renderer.setSize(window.innerWidth,window.innerHeight);
@@ -97,6 +101,12 @@ export class Omni3DEngine {
     this.scene.add(sun); this.scene.add(sun.target); this.sun=sun;
     this.fx=new PostFX(this.renderer,this.scene,this.camera,{shadowLight:sun,managePixelRatio:false});
     this.vfx=new InstancedParticleSystem(this.scene,this.cfg.tuning.particles);
+  }
+  /** Lantern: lights the whole world (lifts the darkness fog) while active. */
+  setLanternFog(on){
+    const fog=this.scene&&this.scene.fog; if(!fog) return;
+    if(on){ fog.near=0; fog.far=100000; }
+    else { fog.near=this.cfg.tuning.fogNear; fog.far=this.cfg.tuning.fogFar; }
   }
 
   _buildWorld(){
@@ -117,8 +127,10 @@ export class Omni3DEngine {
     this.locomotion=new UniversalLocomotionController(this.camera,this.railCurve);
     this.locomotion.baseRailSpeed=this.cfg.baseSpeed;
     this.cockpit=new THREE.Group();
-    const m1=new THREE.MeshStandardMaterial({color:0x111111,emissive:this.cfg.primaryColor,emissiveIntensity:0.45});
-    const m2=new THREE.MeshStandardMaterial({color:0x111111,emissive:this.cfg.secondaryColor,emissiveIntensity:0.45});
+    // Side rails: pink neon only (was pink + cyan), dimmed so they don't read
+    // as bright slabs at the frame edges.
+    const m1=new THREE.MeshStandardMaterial({color:0x111111,emissive:0xff007f,emissiveIntensity:0.3});
+    const m2=new THREE.MeshStandardMaterial({color:0x111111,emissive:0xff007f,emissiveIntensity:0.3});
     const lg=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.24,0.92),m1); lg.position.set(-0.78,-0.45,-1.1);
     const rg=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.24,0.92),m2); rg.position.set(0.78,-0.45,-1.1);
     this.cockpit.add(lg,rg); this.scene.add(this.cockpit); this._buildCart();
@@ -130,21 +142,23 @@ export class Omni3DEngine {
   // white/pink blobs. Layer 1 keeps the flood off them, so the glove reads
   // dark with real form, and only the small pink accents glow.
   _buildCockpitFurniture(){
-    const P=this.cfg.primaryColor, Q=this.cfg.secondaryColor;
-    const pink=new THREE.MeshStandardMaterial({color:P,emissive:P,emissiveIntensity:1.2,metalness:0.5,roughness:0.3});
-    const cyan=new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:1.2,metalness:0.5,roughness:0.3});
+    // Glow rule: ONLY pink neon. NEON is the fixed xFactor pink (#ff007f) — not
+    // the world's primary color, so the cart reads pink on every night (N2's
+    // primary is cyan, N3's is orange, N4's is violet).
+    const NEON=0xff007f;
+    const pink=new THREE.MeshStandardMaterial({color:NEON,emissive:NEON,emissiveIntensity:1.2,metalness:0.5,roughness:0.3});
     // Dim glow variants for the hood: full-strength emissive at this range
     // blooms into a white wash that eats the rivets, lamps and panel edges.
-    const pinkDim=new THREE.MeshStandardMaterial({color:P,emissive:P,emissiveIntensity:0.35,metalness:0.5,roughness:0.3});
-    const cyanDim=new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:0.5,metalness:0.5,roughness:0.3});
-    const cyanMid=new THREE.MeshStandardMaterial({color:Q,emissive:Q,emissiveIntensity:0.6,metalness:0.5,roughness:0.3});
-    const steel=new THREE.MeshStandardMaterial({color:0x8a93a8,emissive:0x222633,emissiveIntensity:0.4,metalness:0.9,roughness:0.35});
-    const rivetMat=new THREE.MeshStandardMaterial({color:0xc0c8d8,emissive:0x333a4a,emissiveIntensity:0.5,metalness:0.9,roughness:0.3});
+    const pinkDim=new THREE.MeshStandardMaterial({color:NEON,emissive:NEON,emissiveIntensity:0.35,metalness:0.5,roughness:0.3});
+    const pinkMid=new THREE.MeshStandardMaterial({color:NEON,emissive:NEON,emissiveIntensity:0.6,metalness:0.5,roughness:0.3});
+    const steel=new THREE.MeshStandardMaterial({color:0x8a93a8,emissive:0x000000,emissiveIntensity:0,metalness:0.9,roughness:0.35});
+    const rivetMat=new THREE.MeshStandardMaterial({color:0xc0c8d8,emissive:0x000000,emissiveIntensity:0,metalness:0.9,roughness:0.3});
     const darkPanel=new THREE.MeshBasicMaterial({color:0x12081c});
     const frameMat=new THREE.MeshBasicMaterial({color:0x2e1f3d});
     // Hood: a real cart front at the bottom of the view — wide panel with angled
-    // side wings, rivets along the top, a glowing X on the face, twin headlamps,
-    // a bumper bar + under-glow, and struts tying it to the side rails.
+    // side wings, rivets along the top, a pink neon X on the face, twin pink
+    // headlamps, a bumper bar, and struts tying it to the side rails. No
+    // under-glow: the only glow on the cart is pink neon.
     // Top edge sits above the dialogue banner (NDC ~-0.47) so the trim stays visible while lines play.
     // Panel is MeshBasicMaterial (unlit) — the pink player light at the camera would wash a lit dark panel magenta.
     const hood=new THREE.Group(); hood.position.set(0,-0.60,-1.3); hood.rotation.x=-0.5;
@@ -170,22 +184,20 @@ export class Omni3DEngine {
       const r=new THREE.Mesh(new THREE.SphereGeometry(0.028,8,6),rivetMat);
       r.position.set(-0.96+i*0.32,0.115,0.04); hood.add(r);
     }
-    // Glowing X on the panel face, flanked by twin headlamps.
-    const x1=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.035,0.02),cyanMid);
+    // Pink neon X on the panel face, flanked by twin pink headlamps.
+    const x1=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.035,0.02),pinkMid);
     x1.position.set(0,-0.01,0.04); x1.rotation.z=0.785; hood.add(x1);
-    const x2=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.035,0.02),cyanMid);
+    const x2=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.035,0.02),pinkMid);
     x2.position.set(0,-0.01,0.04); x2.rotation.z=-0.785; hood.add(x2);
     for(const s of [-1,1]){
       const bezel=new THREE.Mesh(new THREE.TorusGeometry(0.055,0.018,8,16),steel);
       bezel.position.set(s*0.82,-0.06,0.04); hood.add(bezel);
-      const lamp=new THREE.Mesh(new THREE.SphereGeometry(0.04,10,8),new THREE.MeshStandardMaterial({color:0xffe08a,emissive:0xffe08a,emissiveIntensity:0.9,metalness:0.2,roughness:0.3}));
+      const lamp=new THREE.Mesh(new THREE.SphereGeometry(0.04,10,8),pinkMid);
       lamp.position.set(s*0.82,-0.06,0.045); hood.add(lamp);
     }
-    // Bumper bar + cyan under-glow along the bottom edge.
+    // Bumper bar along the bottom edge (no under-glow — pink neon only).
     const bumper=new THREE.Mesh(new THREE.BoxGeometry(2.0,0.045,0.05),steel);
     bumper.position.set(0,-0.185,0.03); hood.add(bumper);
-    const under=new THREE.Mesh(new THREE.BoxGeometry(2.0,0.02,0.02),cyanDim);
-    under.position.set(0,-0.16,0.045); hood.add(under);
     this.cockpit.add(hood); this.hood=hood;
     // Hands: dark gloves with real fingers — two-segment curled fingers with
     // knuckles, a two-segment thumb, pink fingertip caps, a glowing cuff ring
@@ -193,7 +205,7 @@ export class Omni3DEngine {
     // Raised clear of the dialogue banner (top edge NDC ~-0.47) and scaled to read as hands, not blobs.
     const glove=new THREE.MeshStandardMaterial({color:0x241028,emissive:0x000000,emissiveIntensity:0,roughness:0.55,metalness:0.25});
     const knuckleMat=new THREE.MeshStandardMaterial({color:0x45205a,emissive:0x000000,emissiveIntensity:0,roughness:0.5,metalness:0.3});
-    const tipMat=new THREE.MeshStandardMaterial({color:P,emissive:P,emissiveIntensity:1.0,metalness:0.4,roughness:0.35});
+    const tipMat=new THREE.MeshStandardMaterial({color:NEON,emissive:NEON,emissiveIntensity:1.0,metalness:0.4,roughness:0.35});
     const mkHand=(side,cuffMat)=>{
       const g=new THREE.Group();
       // Forearm sleeve entering from the bottom corner.
@@ -235,7 +247,7 @@ export class Omni3DEngine {
       g.traverse((o)=>{ if(o.isMesh) o.layers.set(1); });
       return g;
     };
-    this.handL=mkHand(-1,cyan); this.handR=mkHand(1,pink);
+    this.handL=mkHand(-1,pink); this.handR=mkHand(1,pink);
     this.handL.scale.setScalar(0.66); this.handR.scale.setScalar(0.66);
     this.handL.position.set(-0.34,-0.30,-1.2); this.handL.rotation.set(0.15,0.3,0.1);
     this.handR.position.set(0.34,-0.30,-1.2); this.handR.rotation.set(0.15,-0.3,-0.1);
@@ -247,18 +259,34 @@ export class Omni3DEngine {
     this.camera.layers.enable(1);
     const key=new THREE.PointLight(0xdfe6ff,3.0,4,1); key.position.set(0,0.55,-0.5); key.layers.set(1); this.cockpit.add(key);
     const rim=new THREE.PointLight(0xff2e88,1.2,4,1); rim.position.set(0,-0.55,-0.9); rim.layers.set(1); this.cockpit.add(rim);
+    // Hand weapon: the equipped X-shuriken, held in the right hand. It appears
+    // when a shot is fired, rides the throw, and leaves (hides) at the release
+    // — so the hand visibly throws the X. Built from the same projectile as
+    // the equipped weapon, hand-sized, X facing the camera so it reads as held.
+    const hw=(PROJECTILES[this.cfg.weapon.projectile||'star']||PROJECTILES.star)(this.cfg,this.cfg.difficulty);
+    hw.scale.setScalar(0.32); hw.position.set(0,0.16,0.06); hw.rotation.x=Math.PI/2; hw.visible=false;
+    hw.traverse((o)=>{ if(o.isMesh) o.layers.set(1); });
+    this.handR.add(hw); this.handWeapon=hw;
+    this._pendingShot=null; // {target, tier, W} — released at the throw peak
     this.throwT=0; this.THROW_DUR=0.16;
   }
-  // P7: throw animation — right hand swings up + forward on fire, then returns.
+  // Throw animation — right hand winds back, throws forward, then returns.
+  // The X leaves the hand at the throw peak (p=0.65), so the hand visibly
+  // throws it instead of the projectile just appearing at the hand.
   _updateHands(dt){
     if(this.throwT>0) this.throwT=Math.max(0,this.throwT-dt);
     const p=this.throwT>0?1-this.throwT/this.THROW_DUR:0;
-    const swing=Math.sin(Math.min(p,1)*Math.PI);
+    let fwd=0, up=0;
+    if(p<0.3){ const s=Math.sin(p/0.3*Math.PI/2); fwd=-0.12*s; up=-0.05*s; } // wind back
+    else if(p<0.65){ const t=(p-0.3)/0.35, s=(1-Math.cos(t*Math.PI))/2; fwd=-0.12+0.50*s; up=-0.05+0.33*s; } // throw forward
+    else { const t=(p-0.65)/0.35, s=Math.cos(t*Math.PI/2); fwd=0.38*s; up=0.28*s; } // return to rest
+    const swing=fwd>=0?fwd/0.38:fwd/0.12; // -1 (full wind-up) .. +1 (release peak)
     const r=this.handR.userData.rest;
-    this.handR.position.set(r.x,r.y+swing*0.28,r.z-swing*0.38);
+    this.handR.position.set(r.x,r.y+up,r.z-fwd);
     this.handR.rotation.x=r.rx-swing*0.55;
-    const l=this.handL.userData.rest;
-    this.handL.position.set(l.x,l.y+swing*0.07,l.z-swing*0.09);
+    const l=this.handL.userData.rest, sway=Math.max(0,swing);
+    this.handL.position.set(l.x,l.y+sway*0.07,l.z-sway*0.09);
+    if(this._pendingShot&&p>=0.65) this._releaseShot(this._pendingShot);
   }
 
   // Sky backdrop: a gradient sphere + stars so the rail is never a black void.
@@ -413,16 +441,28 @@ export class Omni3DEngine {
     const tier=this.cfg.difficulty, W=this.cfg.weapon, now=performance.now();
     if(now-(this.lastShot||0)<W.cd*(this.overdrive?0.5:1)*1000) return; this.lastShot=now;
     this.audio.playLaser(tier); this.shotsFired+=W.shots.length; this._emit('fire',{tier}); this.recoilVel.z+=5.5;
-    this.throwT=this.THROW_DUR; // P7: right hand throws
-    const spawn=new THREE.Vector3(); this.handR.getWorldPosition(spawn); // P7: projectile leaves from the hand
-    const base=target.clone().sub(spawn).normalize(), up=this._camUp();
-    for(const sp of W.shots){
-      const star=(PROJECTILES[W.projectile||'star']||PROJECTILES.star)(this.cfg,tier); star.position.copy(spawn);
+    this.throwT=this.THROW_DUR; // right hand throws
+    // The X appears in the right hand at the start of the throw; the projectile
+    // itself leaves at the release (throw peak, ~0.10s later), so the hand
+    // visibly throws it. Cooldown (0.16s) is longer than the release, so a
+    // previous shot is always released before the next fire.
+    if(this.handWeapon) this.handWeapon.visible=true;
+    if(this._pendingShot) this._releaseShot(this._pendingShot); // safety: never lose a shot
+    this._pendingShot={target:target.clone(),tier,W};
+    this._emitHud();
+  }
+  /** Release a queued shot at the throw peak: the X leaves the hand. */
+  _releaseShot(pending){
+    this._pendingShot=null;
+    if(this.handWeapon) this.handWeapon.visible=false;
+    const spawn=new THREE.Vector3(); this.handR.getWorldPosition(spawn); // projectile leaves from the hand
+    const base=pending.target.clone().sub(spawn).normalize(), up=this._camUp();
+    for(const sp of pending.W.shots){
+      const star=(PROJECTILES[pending.W.projectile||'star']||PROJECTILES.star)(this.cfg,pending.tier); star.position.copy(spawn);
       const dir=base.clone().applyAxisAngle(up,sp);
-      star.userData={prevPos:star.position.clone(),vel:dir.multiplyScalar(W.speed),gravityDrop:-2.5,ttl:1.4,damage:W.dmg+(this.overdrive?1:0),splash:W.splash,pierce:W.pierce,homing:W.homing,hitSet:new Set()};
+      star.userData={prevPos:star.position.clone(),vel:dir.multiplyScalar(pending.W.speed),gravityDrop:-2.5,ttl:1.4,damage:pending.W.dmg+(this.overdrive?1:0),splash:pending.W.splash,pierce:pending.W.pierce,homing:pending.W.homing,hitSet:new Set()};
       this.scene.add(star); this.projectiles.push(star);
     }
-    this._emitHud();
   }
   triggerEMP(){
     if(this.empCharge<100) return;
@@ -528,8 +568,13 @@ export class Omni3DEngine {
   _autoFire(dt){
     const R=this._scheme().reticle(this), s=this.cfg.settings||{}; this.locked=false;
     if(s.autoFire===false) return;
+    // Darkness: auto-shoot only targets what the player can see. Only the
+    // fogNear bubble (~15u) is clearly visible; beyond it the world fades to
+    // black. The lantern lifts the fog, so auto-shoot works at full range
+    // while it burns.
+    const see=this.lantern?1e9:this.cfg.tuning.fogNear;
     const cam=this.camera, asp=cam.aspect; this._tmp=this._tmp||new THREE.Vector3(); let best=null,bs=1e9;
-    const consider=(o,range,bias)=>{ if(o.position.distanceTo(cam.position)>range) return; const p=this._tmp.copy(o.position).project(cam); if(p.z>1) return; const d=Math.hypot((p.x-R.x)*asp,p.y-R.y); if(d<0.17&&d/bias<bs){ bs=d/bias; best=o; } };
+    const consider=(o,range,bias)=>{ if(o.position.distanceTo(cam.position)>Math.min(range,see)) return; const p=this._tmp.copy(o.position).project(cam); if(p.z>1) return; const d=Math.hypot((p.x-R.x)*asp,p.y-R.y); if(d<0.17&&d/bias<bs){ bs=d/bias; best=o; } };
     this.enemies.forEach(e=>{ const u=e.userData; if(u.alive&&u.active) consider(e,70,1); });
     this.hazards.forEach(h=>{ if(h.userData.alive&&h.visible) consider(h,40,0.9); });
     this.enemyOrbs.forEach(o=>consider(o,38,0.7));
