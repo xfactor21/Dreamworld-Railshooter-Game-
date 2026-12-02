@@ -20,7 +20,7 @@ export function defaultAvatar(P, Q) {
 }
 const ITEMS = {
   gear: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.TorusGeometry(0.55, 0.16, 8, 16), mat(P, 0.8))); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.add(M(new THREE.BoxGeometry(0.2, 0.3, 0.2), mat(Q, 0.8), [Math.cos(a) * 0.78, Math.sin(a) * 0.78, 0], [0, 0, a])); } return g; },
-  wheel: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.TorusGeometry(0.6, 0.14, 8, 20), mat(P, 0.8)), M(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 8), mat(Q, 0.9), [0, 0, 0], [Math.PI / 2, 0, 0])); return g; },
+  wheel: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.TorusGeometry(0.6, 0.14, 8, 20), mat(P, 0.8)), M(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 8), mat(Q, 0.9), [0, 0, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 4; i++) g.add(M(new THREE.BoxGeometry(1.15, 0.12, 0.12), mat(Q, 0.8), [0, 0, 0], [0, 0, (i / 4) * Math.PI])); return g; },
   gem: (P) => M(new THREE.OctahedronGeometry(0.6), mat(P, 1)),
   xsign: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.BoxGeometry(1.5, 0.2, 0.2), mat(Q, 1.5), [0, 0, 0], [0, 0, 0.785]), M(new THREE.BoxGeometry(1.5, 0.2, 0.2), mat(P, 1.5), [0, 0, 0], [0, 0, -0.785])); return g; },
   lamp: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.SphereGeometry(0.4, 12, 10), mat(0xffe08a, 1.4)), M(new THREE.CylinderGeometry(0.3, 0.38, 0.4, 10), mat(Q, 0.5), [0, -0.5, 0])); return g; },
@@ -91,13 +91,19 @@ export class QuestScene {
     c.objectives.forEach((o, oi) => {
       const n = o.type === 'collect' ? o.count || 1 : 1, spots = (o.at && o.at.length ? o.at.map(([x, z]) => ({ x, z })) : placeAround(n, R, this.rand, 8));
       for (let k = 0; k < n; k++) {
-        const s = spots[k % spots.length]; let obj, r = 2.4;
+        const s = spots[k % spots.length]; let obj, r = 3.0;
         if (o.type === 'collect') { const it = o.item || {}; obj = it.build ? it.build(P, Q) : (ITEMS[it.shape || 'gem'] || ITEMS.gem)(P, Q); obj.position.set(s.x, 1.6, s.z); }
         else if (o.type === 'talk') { obj = (o.npc && o.npc.build ? o.npc.build(P, Q) : npcDefault(P, Q)); obj.position.set(s.x, 0, s.z); r = 3.6; }
         else if (o.type === 'activate') { obj = new THREE.Group(); obj.add(M(new THREE.CylinderGeometry(0.7, 0.9, 1, 12), new THREE.MeshStandardMaterial({ color: 0x1a0a28 }), [0, 0.5, 0]), M(new THREE.SphereGeometry(0.4, 12, 10), mat(P, 1.2), [0, 1.3, 0])); obj.position.set(s.x, 0, s.z); r = 2.8; }
         else { obj = new THREE.Group(); obj.add(M(new THREE.TorusGeometry(2.6, 0.12, 8, 30), mat(Q, 1), [0, 0.15, 0], [Math.PI / 2, 0, 0])); obj.position.set(s.x, 0, s.z); r = 2.8; }
-        const beam = M(new THREE.CylinderGeometry(0.08, 0.08, 30, 6), new THREE.MeshBasicMaterial({ color: o.type === 'talk' ? Q : P, transparent: true, opacity: 0.4 }), [0, 14, 0]); obj.add(beam);
-        this.scene.add(obj); this.props.push({ obj, o, r, taken: false, baseY: obj.position.y, ph: this.rand() * 6, idx: oi });
+        if (o.type === 'collect' || o.type === 'activate') obj.scale.setScalar(2); // P6: pick-up props ×2
+        const beam = M(new THREE.CylinderGeometry(0.22, 0.22, 30, 6), new THREE.MeshBasicMaterial({ color: o.type === 'talk' ? Q : P, transparent: true, opacity: 0.55 }), [0, 14, 0]); obj.add(beam);
+        let ring = null;
+        if (o.type !== 'reach') { // reach already has its own floor torus
+          ring = M(new THREE.RingGeometry(1.3, 1.6, 32), new THREE.MeshBasicMaterial({ color: o.type === 'talk' ? Q : P, transparent: true, opacity: 0.5, side: THREE.DoubleSide }), [s.x, 0.06, s.z], [-Math.PI / 2, 0, 0]);
+          this.scene.add(ring);
+        }
+        this.scene.add(obj); this.props.push({ obj, o, r, taken: false, baseY: obj.position.y, ph: this.rand() * 6, idx: oi, ring });
       }
     });
   }
@@ -149,6 +155,7 @@ export class QuestScene {
     if (o.type === 'collect') { p.taken = true; p.obj.visible = false; this._emit('pickup', { item: o.id, objective: o.id, count: r.progress }); this.audio.playPickup(); }
     else if (o.type === 'talk') { p.taken = true; this._emit('talk', { npc: o.id }); this.audio.playPickup(); }
     else { p.taken = true; this._emit('activate', { id: o.id }); this.audio.playPickup(); }
+    if (p.ring) p.ring.visible = false;
     if (r.justDone) { this._emit('objective', { id: o.id }); this.audio.playChime(); }
     if (this.quest.complete && !this.finished) {
       this.finished = true; this._emit('questComplete', {}); this.focus('cart', 3); this.audio.playChime();
@@ -172,7 +179,7 @@ export class QuestScene {
         const yawRate = (this.yaw - (this._prevYaw ?? this.yaw)) / Math.max(dt, 1e-3); this._prevYaw = this.yaw;
         this.avatarRig.update(dt, { time: el, moving, speed: moving ? 1 : 0, turnRate: THREE.MathUtils.clamp(yawRate, -2, 2) });
       } else if (this.mixer) { this.mixer.update(dt); const want = moving && this.acts.walk ? 'walk' : 'idle'; if (want !== this.cur) { this.acts[this.cur].fadeOut(0.2); this.acts[want].reset().fadeIn(0.2).play(); this.cur = want; } } else this.avatar.position.y = moving ? Math.abs(Math.sin(el * 11)) * 0.12 : 0;
-      this.props.forEach((p) => { if (p.taken) return; p.obj.rotation.y += dt * 1.2; if (p.o.type === 'collect') p.obj.position.y = p.baseY + Math.sin(el * 2 + p.ph) * 0.25; if (p.o.type === 'talk') p.obj.lookAt(this.pos.x, p.obj.position.y, this.pos.z); if (Math.hypot(p.obj.position.x - this.pos.x, p.obj.position.z - this.pos.z) < p.r) this._trigger(p); });
+      this.props.forEach((p) => { if (p.taken) return; p.obj.rotation.y += dt * 1.2; if (p.o.type === 'collect') p.obj.position.y = p.baseY + Math.sin(el * 2 + p.ph) * 0.25; if (p.o.type === 'talk') p.obj.lookAt(this.pos.x, p.obj.position.y, this.pos.z); if (p.ring) { p.ring.scale.setScalar(1 + Math.sin(el * 2 + p.ph) * 0.12); p.ring.material.opacity = 0.35 + Math.sin(el * 2 + p.ph) * 0.15; } if (Math.hypot(p.obj.position.x - this.pos.x, p.obj.position.z - this.pos.z) < p.r) this._trigger(p); });
       const D = 8, H = 4.6, cx = this.pos.x + Math.sin(this.yaw) * D, cz = this.pos.z + Math.cos(this.yaw) * D;
       this.camera.position.lerp(new THREE.Vector3(cx, H, cz), 1 - Math.exp(-8 * dt));
       if (this.shakeT > 0) { this.camera.position.x += (Math.random() - 0.5) * this.shakeT * 0.4; this.shakeT = Math.max(0, this.shakeT - dt * 2); }

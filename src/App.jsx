@@ -419,8 +419,10 @@ export default function App() {
             </div>
           </div>
           {settings.questArrow !== false && qstate && qstate.target && !qstate.complete && (() => {
-            const t = qstate.target, ahead = Math.abs(t.dyaw) < 0.5, a = ahead ? -Math.PI / 2 : -t.dyaw > 0 ? 0 : Math.PI;
-            return <div className="absolute pointer-events-none text-center" style={{ left: `${50 + Math.cos(a) * 30}%`, top: `${44 + Math.sin(a) * 22}%`, transform: 'translate(-50%,-50%)' }}><div className="text-[#ffee00] text-3xl font-black" style={{ transform: `rotate(${a}rad)` }}>➤</div><p className="text-[10px] font-black text-[#ffee00] whitespace-nowrap">{t.label} • {t.dist}m</p></div>;
+            const t = qstate.target, a = -Math.PI / 2 - t.dyaw;
+            const onTarget = Math.abs(t.dyaw) < 0.087; // 5° = on-target
+            const acc = Math.max(0, Math.min(1, 1 - Math.abs(t.dyaw) / (Math.PI / 2)));
+            return <div className="absolute pointer-events-none text-center" style={{ left: `${50 + Math.cos(a) * 30}%`, top: `${44 + Math.sin(a) * 22}%`, transform: 'translate(-50%,-50%)', transition: 'left 100ms linear, top 100ms linear' }}><div className="text-3xl font-black" style={{ color: onTarget ? '#00ff88' : '#ffee00', transform: `rotate(${a}rad)`, transition: 'transform 100ms linear' }}>➤</div><p className="text-[10px] font-black whitespace-nowrap" style={{ color: onTarget ? '#00ff88' : '#ffee00' }}>{t.label} • {t.dist}m{onTarget ? ' • ON TARGET' : ''}</p><div className="w-16 h-1 mx-auto mt-1 rounded bg-white/20 overflow-hidden"><div className="h-full rounded" style={{ width: `${Math.round(acc * 100)}%`, background: onTarget ? '#00ff88' : '#ffee00', transition: 'width 100ms linear' }} /></div></div>;
           })()}
           <div className="flex items-end justify-between">
             {(settings.questControl || 'stick') === 'stick'
