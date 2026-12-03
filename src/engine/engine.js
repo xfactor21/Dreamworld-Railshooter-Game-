@@ -37,8 +37,11 @@ export const QUALITY={
 };
 const TUNING={fogDensity:0.021,fogNear:15,fogFar:30,ambient:1.7,enemyCount:36,waveSize:4,hazardEvery:3,wakeLead:0.045,enemyFireScale:1,orbSpeedScale:1,engageRange:40};
 const TRACK={kind:'spiral',radius:45,wobble:18,hills:11,height:8,freq:null,rise:90,turns:3.2};
-/** Game rules: damage, scoring, combo, healing, finish line. Override per world with config.rules. */
-const RULES={playerHealth:100,damageScale:1,regen:0,comboMax:8,comboDecay:6,comboScoring:true,difficultyScoring:true,empOnKill:18,empRegen:5,orbShotScore:100,finishAt:0.985,healOnKill:{tank:12},score:{},scoring:null};
+/** Game rules: damage, scoring, combo, healing, finish line. Override per world with config.rules.
+ * playerHealth is 100 and regen is a slow 0.5 HP/s trickle, so health climbs
+ * back up over a ride instead of only dropping (the Self-Repair upgrade lifts
+ * regen to 0.6). No regen means level 1 is unfinishable for most players. */
+const RULES={playerHealth:100,damageScale:1,regen:0.5,comboMax:8,comboDecay:6,comboScoring:true,difficultyScoring:true,empOnKill:18,empRegen:5,orbShotScore:100,finishAt:0.985,healOnKill:{tank:12},score:{},scoring:null};
 /** Boss arena rules. */
 const BOSS={enabled:true,at:0.9,stallAt:0.87,stallSpeed:0.04,hpBase:22,hpPerDifficulty:6,shot:'boss'};
 const AMBUSHES=[{a:0.22,b:0.30},{a:0.42,b:0.49},{a:0.64,b:0.70}];
@@ -568,11 +571,13 @@ export class Omni3DEngine {
   _autoFire(dt){
     const R=this._scheme().reticle(this), s=this.cfg.settings||{}; this.locked=false;
     if(s.autoFire===false) return;
-    // Darkness: auto-shoot only targets what the player can see. Only the
-    // fogNear bubble (~15u) is clearly visible; beyond it the world fades to
-    // black. The lantern lifts the fog, so auto-shoot works at full range
-    // while it burns.
-    const see=this.lantern?1e9:this.cfg.tuning.fogNear;
+    // Darkness: auto-shoot only targets what the player can see. The fog
+    // runs from fogNear (~15u, fully clear) out to fogFar (~30u, fully
+    // black), so enemies emerge from the darkness at the fogFar edge. Auto-
+    // shoot engages at that edge (fogFar), not at fogNear — otherwise the
+    // enemy is visible for ~5u before a shot ever leaves the cart. The
+    // lantern lifts the fog, so auto-shoot works at full range while it burns.
+    const see=this.lantern?1e9:this.cfg.tuning.fogFar;
     const cam=this.camera, asp=cam.aspect; this._tmp=this._tmp||new THREE.Vector3(); let best=null,bs=1e9;
     const consider=(o,range,bias)=>{ if(o.position.distanceTo(cam.position)>Math.min(range,see)) return; const p=this._tmp.copy(o.position).project(cam); if(p.z>1) return; const d=Math.hypot((p.x-R.x)*asp,p.y-R.y); if(d<0.17&&d/bias<bs){ bs=d/bias; best=o; } };
     this.enemies.forEach(e=>{ const u=e.userData; if(u.alive&&u.active) consider(e,70,1); });

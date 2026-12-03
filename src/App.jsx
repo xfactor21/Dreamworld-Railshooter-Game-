@@ -383,7 +383,7 @@ export default function App() {
   // pendingOffer?, completed?, bossesBeaten:[worldIds], mirrorsUnlocked:[mirrorIds], furthestNight }
   // night = the next night to play. Mirror N is unlocked iff boss N is beaten.
   const SAVE_KEY = 'dreamworld-save-v1', SAVE_KEY_OLD = 'xf-dreamworld-save';
-  const toV1 = (s) => s ? { version: 1, night: s.night ?? 0, owned: s.owned || [], pendingOffer: s.pendingOffer, completed: !!s.completed, bossesBeaten: s.bossesBeaten || [], mirrorsUnlocked: s.mirrorsUnlocked || s.bossesBeaten || [], furthestNight: s.furthestNight ?? s.night ?? 0, mirrorOff: s.mirrorOff || [], mirrorAllOff: !!s.mirrorAllOff } : null;
+  const toV1 = (s) => s ? { version: 1, night: s.night ?? 0, owned: s.owned || [], pendingOffer: s.pendingOffer, completed: !!s.completed, bossesBeaten: s.bossesBeaten || [], mirrorsUnlocked: s.mirrorsUnlocked || s.bossesBeaten || [], furthestNight: s.furthestNight ?? s.night ?? 0, mirrorOff: s.mirrorOff || [], mirrorAllOff: !!s.mirrorAllOff, hundred: !!s.hundred } : null;
   const loadSave = () => {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -395,10 +395,10 @@ export default function App() {
   };
   const [save, setSave] = useState(loadSave);
   const saveRef = useRef(save); saveRef.current = save;
-  const mirrorUnlocked = (sv, id) => ((sv && (sv.mirrorsUnlocked || sv.bossesBeaten)) || []).includes(id);
+  const mirrorUnlocked = (sv, id) => !!(sv && sv.hundred) || ((sv && (sv.mirrorsUnlocked || sv.bossesBeaten)) || []).includes(id);
   const persist = (n, o, extra = {}, base) => {
     const prev = base || saveRef.current || {};
-    const s = { version: 1, night: n, owned: o, bossesBeaten: prev.bossesBeaten || [], mirrorsUnlocked: prev.mirrorsUnlocked || prev.bossesBeaten || [], furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, n), mirrorOff: prev.mirrorOff || [], mirrorAllOff: !!prev.mirrorAllOff, ...extra };
+    const s = { version: 1, night: n, owned: o, bossesBeaten: prev.bossesBeaten || [], mirrorsUnlocked: prev.mirrorsUnlocked || prev.bossesBeaten || [], furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, n), mirrorOff: prev.mirrorOff || [], mirrorAllOff: !!prev.mirrorAllOff, hundred: !!prev.hundred, ...extra };
     setSave(s); try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
     return s;
   };
@@ -406,7 +406,7 @@ export default function App() {
   const recordBossWin = (bossId, base) => {
     const prev = base || saveRef.current || { night: 0, owned: ownedRef.current || [] };
     const bossesBeaten = [...new Set([...(prev.bossesBeaten || []), bossId])];
-    const s = { version: 1, night: prev.night ?? 0, owned: prev.owned || [], pendingOffer: prev.pendingOffer, completed: !!prev.completed, bossesBeaten, mirrorsUnlocked: bossesBeaten, furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, prev.night ?? 0), mirrorOff: prev.mirrorOff || [], mirrorAllOff: !!prev.mirrorAllOff };
+    const s = { version: 1, night: prev.night ?? 0, owned: prev.owned || [], pendingOffer: prev.pendingOffer, completed: !!prev.completed, bossesBeaten, mirrorsUnlocked: bossesBeaten, furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, prev.night ?? 0), mirrorOff: prev.mirrorOff || [], mirrorAllOff: !!prev.mirrorAllOff, hundred: !!prev.hundred };
     setSave(s); try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
     return s;
   };
@@ -419,6 +419,20 @@ export default function App() {
     const prev = saveRef.current || {};
     const o = [...new Set([...(prev.owned || []), ...(ownedRef.current || [])])];
     persist(prev.night ?? 0, o, { mirrorOff: off, mirrorAllOff: allOff });
+  };
+  // 100% MODE (Settings button, for promo videos): unlocks everything so
+  // Chris never has to replay to reach a level, weapon or upgrade. ON grants
+  // all 4 mirrors (all levels + their weapon tiers), every registered
+  // upgrade (abilities, stats, weapon mods, signs, cart) with the mirror
+  // toggles cleared so they all ride along, and persists the flag so it
+  // survives reloads. OFF only clears the flag — what was granted stays
+  // granted (it is now legitimately in the save); it never revokes anything.
+  const setHundred = (on) => {
+    const prev = saveRef.current || {};
+    if (!on) { persist(prev.night ?? 0, prev.owned || ownedRef.current || [], { hundred: false }); return; }
+    const allIds = Object.keys(UPGRADES);
+    setOwnedBoth(allIds);
+    persist(prev.night ?? 0, allIds, { bossesBeaten: [1, 2, 3, 4], mirrorsUnlocked: [1, 2, 3, 4], mirrorOff: [], mirrorAllOff: false, hundred: true });
   };
   // Single voice-playback path for Narrator lines AND cutscene cards (S3/S4): muted or voice-off = silent.
   // Embedded clips (voiceClips.js) play first; OMNI_AUDIO_BASE stays as the
@@ -689,6 +703,11 @@ export default function App() {
                 <input type="range" min="0.25" max="2.5" step="0.05" value={settings.sensitivity} onChange={(e) => setSettings({ ...settings, sensitivity: parseFloat(e.target.value) })} className="w-full accent-[#00f3ff]" />
               </div>
             </div>
+          </div>
+          <div className="p-5 rounded-2xl bg-[#0e051a] border border-[#00f3ff]/30 space-y-2">
+            <h3 className="text-xs font-extrabold text-[#00f3ff] uppercase tracking-widest">100% Mode — promos & testing</h3>
+            <p className="text-[11px] text-gray-400">Unlocks all 4 levels (Mirror Hub), every weapon tier and every upgrade — no replaying to reach anything. For promo videos and testing. Turning it off keeps what was unlocked.</p>
+            <button onClick={() => setHundred(!(save && save.hundred))} className={`w-full py-3.5 rounded-xl font-black tracking-widest active:scale-95 ${save && save.hundred ? 'bg-[#00f3ff] text-black' : 'bg-[#130724] border border-[#00f3ff]/50 text-[#00f3ff]'}`}>{save && save.hundred ? '✓ 100% MODE: ON — TAP TO TURN OFF' : '100% MODE: OFF — TAP TO UNLOCK EVERYTHING'}</button>
           </div>
           <button onClick={() => setScreen('landing')} className="w-full py-4 rounded-2xl bg-[#ff007f] text-white font-black tracking-widest">SAVE & RETURN</button>
         </div>
