@@ -61,15 +61,23 @@ export class MirrorHub {
 
     const specs = Object.keys(levels).map((id, i) => [+id, i % 2 ? 5.4 : -5.4, -4 - i * 9, i % 2 ? -1 : 1]);
     this.lockedIds = new Set(cb.lockedIds || []);
+    const bossKindById = { 1: 'automaton', 2: 'leviathan', 3: 'titan', 4: 'seraph' };
     this.portals = specs.map(([id, x, z, side]) => {
       const cfg = levels[id], g = new THREE.Group();
       const locked = this.lockedIds.has(id);
+      // Mirror, not vortex: a chrome frame ring around the neon ring, and a
+      // silver mirror face with a faint stylized glimpse of the level inside
+      // (coaster rail + the level's boss, in theme colours — not a screenshot).
+      const frame = new THREE.Mesh(new THREE.TorusGeometry(2.62, 0.1, 12, 48), new THREE.MeshStandardMaterial({ color: 0xdfe8f2, metalness: 1, roughness: 0.12, emissive: 0x222222, emissiveIntensity: 0.4 }));
       const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.2, 16, 48), new THREE.MeshStandardMaterial({ color: cfg.primaryColor, emissive: cfg.primaryColor, emissiveIntensity: locked ? 0.15 : 0.9, metalness: 0.9, roughness: 0.1 }));
       const halo = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.08, 12, 36), new THREE.MeshBasicMaterial({ color: cfg.secondaryColor, wireframe: true, transparent: locked, opacity: locked ? 0.25 : 1 }));
-      const glass = new THREE.Mesh(new THREE.CircleGeometry(2.25, 48), new THREE.MeshBasicMaterial({ map: TextureFactory.createVortexPortal(cfg.primaryHex, cfg.secondaryHex), side: THREE.DoubleSide, transparent: locked, opacity: locked ? 0.3 : 1 }));
+      const glass = new THREE.Mesh(new THREE.CircleGeometry(2.25, 48), new THREE.MeshBasicMaterial({ map: TextureFactory.createMirrorFace(cfg.primaryHex, cfg.secondaryHex, bossKindById[id] || 'automaton'), side: THREE.DoubleSide, transparent: locked, opacity: locked ? 0.3 : 1 }));
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, 0.5, 24), new THREE.MeshStandardMaterial({ color: 0x18092c, metalness: 0.85, roughness: 0.2 }));
       ped.position.y = -2.45;
-      g.add(ring, halo, glass, ped);
+      // Level label floating above the mirror (sprite, so it always faces the player).
+      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: TextureFactory.createLevelLabel(`LEVEL ${id}`, (cfg.name || '').toUpperCase(), cfg.primaryHex), transparent: true, depthWrite: false }));
+      label.scale.set(5.2, 1.79, 1); label.position.set(0, 3.55, 0);
+      g.add(frame, ring, halo, glass, ped, label);
       let lockMark = null;
       if (locked) {
         lockMark = new THREE.Group();

@@ -717,20 +717,22 @@ export default function App() {
         <div className="absolute inset-0 z-10 flex flex-col justify-between p-5 pointer-events-none">
           <div className="flex justify-between items-center pointer-events-auto hud-interactive">
             <button onClick={() => setScreen('landing')} className="px-3.5 py-2 rounded-xl bg-[#0b0416]/90 border border-[#00f3ff]/40 text-[#00f3ff] text-xs font-bold flex items-center gap-1.5"><ArrowLeft className="w-4 h-4" /><span>MENU</span></button>
-            <div className="px-3.5 py-2 rounded-xl bg-[#0b0416]/90 border border-[#ff007f]/40 text-[#ff007f] text-xs font-extrabold tracking-widest">3D MIRROR HUB</div>
+            <button onClick={() => setMirrorPanelOpen((v) => !v)} className="px-3.5 py-2 rounded-xl bg-[#0b0416]/90 border border-[#ff007f]/40 text-[#ff007f] text-xs font-extrabold tracking-widest active:scale-95">⬆ UPGRADES{mirrorToggleIds.length ? ` • ${mirrorToggleIds.filter((id) => !mirrorAllOff && !mirrorOff.includes(id)).length} ON` : ''}</button>
           </div>
-          <div className="flex flex-col items-center gap-3 pointer-events-auto hud-interactive max-w-md mx-auto w-full">
+          <div className="flex flex-col items-start pointer-events-auto hud-interactive">
             <Joystick onChange={(x, y) => hallRef.current?.setMoveInput(x, y)} />
-            <div className="w-full bg-[#0b0416]/90 border border-[#00f3ff]/40 p-3.5 rounded-2xl text-center space-y-2">
-              <p className="text-[11px] font-black text-[#00f3ff] tracking-wider">{prompt}</p>
-              <div className="grid grid-cols-4 gap-2 pt-1">{[1, 2, 3, 4].map((id) => {
-                const locked = !mirrorUnlocked(save, id);
-                return <button key={id} onClick={() => { if (locked) setPrompt(`MIRROR ${id} LOCKED — BEAT NIGHT ${id} TO UNLOCK`); else startLevel(id); }} className={`py-2 px-1 rounded-xl border text-[10px] font-extrabold active:scale-95 ${locked ? 'bg-[#0b0416]/60 border-white/10 text-gray-600' : 'bg-[#160829] border-white/15'}`}>{locked ? `🔒 MIRROR ${id}` : `MIRROR ${id}`}</button>;
-              })}</div>
-            </div>
-            <button onClick={() => setMirrorPanelOpen((v) => !v)} className="w-full py-2.5 rounded-xl bg-[#0b0416]/90 border border-[#ff007f]/40 text-[#ff007f] text-[11px] font-black tracking-widest active:scale-95">⚙ MIRROR UPGRADES{mirrorToggleIds.length ? ` • ${mirrorToggleIds.filter((id) => !mirrorAllOff && !mirrorOff.includes(id)).length} ON` : ''} {mirrorPanelOpen ? '▴' : '▾'}</button>
-            {mirrorPanelOpen && <div className="w-full bg-[#0b0416]/90 border border-[#ff007f]/40 p-3.5 rounded-2xl text-left">{renderMirrorToggles()}</div>}
           </div>
+          {mirrorPanelOpen && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 p-5 pointer-events-auto" onClick={() => setMirrorPanelOpen(false)}>
+              <div className="w-full max-w-md bg-[#0b0416] border border-[#ff007f]/40 p-4 rounded-2xl text-left max-h-[82vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+                <div className="flex justify-between items-center mb-2">
+                  <p className="text-sm font-black text-[#ff007f] tracking-widest">⬆ UPGRADES</p>
+                  <button onClick={() => setMirrorPanelOpen(false)} className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs font-black">✕ CLOSE</button>
+                </div>
+                {renderMirrorToggles()}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

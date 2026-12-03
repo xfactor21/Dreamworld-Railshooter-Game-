@@ -32,6 +32,75 @@ export class TextureFactory {
     for (let r = 24; r < 230; r += 26) { x.beginPath(); x.arc(256, 256, r, r * 0.1, r * 0.1 + Math.PI * 1.35); x.stroke(); }
     return tex(c, false);
   }
+  /** Mirror-hub portal face: a real mirror, not a vortex. Bright silver
+   * gradient + a diagonal shine streak, with a FAINT stylized glimpse of
+   * the level inside — a coaster rail sweeping across the bottom and the
+   * level's boss floating nearby, in the level's theme colours. The image
+   * is deliberately faint and stylized, not a screenshot of the level.
+   * bossKind: 'automaton' | 'leviathan' | 'titan' | 'seraph'. */
+  static createMirrorFace(P = '#ff007f', Q = '#00f3ff', bossKind = 'automaton') {
+    const [c, x] = mk(512, 512);
+    // Silver mirror base: bright top-left, darker bottom-right.
+    const g = x.createLinearGradient(0, 0, 512, 512);
+    g.addColorStop(0, '#eef4fa'); g.addColorStop(0.45, '#b9c9da'); g.addColorStop(0.8, '#6d7f92'); g.addColorStop(1, '#43536a');
+    x.fillStyle = g; x.fillRect(0, 0, 512, 512);
+    // Diagonal shine streak (the mirror catch-light).
+    x.fillStyle = 'rgba(255,255,255,0.35)';
+    x.beginPath(); x.moveTo(60, 512); x.lineTo(300, 0); x.lineTo(380, 0); x.lineTo(140, 512); x.closePath(); x.fill();
+    x.fillStyle = 'rgba(255,255,255,0.18)';
+    x.beginPath(); x.moveTo(330, 512); x.lineTo(512, 60); x.lineTo(512, 140); x.lineTo(410, 512); x.closePath(); x.fill();
+    // Faint coaster rail sweeping across the lower half (two rails + ties).
+    x.globalAlpha = 0.4; x.strokeStyle = Q; x.lineWidth = 7; x.lineCap = 'round';
+    x.beginPath(); x.moveTo(20, 430); x.bezierCurveTo(150, 330, 260, 470, 380, 380); x.bezierCurveTo(440, 340, 480, 380, 500, 360); x.stroke();
+    x.lineWidth = 7;
+    x.beginPath(); x.moveTo(20, 462); x.bezierCurveTo(150, 362, 260, 502, 380, 412); x.bezierCurveTo(440, 372, 480, 412, 500, 392); x.stroke();
+    x.globalAlpha = 0.3; x.lineWidth = 4;
+    for (let t = 0.08; t < 0.95; t += 0.09) {
+      const px = 20 + t * 480, py = 446 - Math.sin(t * Math.PI * 1.6) * 46;
+      x.beginPath(); x.moveTo(px - 8, py - 12); x.lineTo(px + 8, py + 20); x.stroke();
+    }
+    // Faint boss silhouette floating upper-centre, in the level's primary colour.
+    x.globalAlpha = 0.34; x.strokeStyle = P; x.fillStyle = P; x.lineWidth = 6;
+    const cx = 256, cy = 185;
+    if (bossKind === 'leviathan') {
+      // Cyber-Leviathan: a wavy chain of shrinking segments.
+      for (let i = 0; i < 6; i++) { x.beginPath(); x.arc(cx - 110 + i * 44, cy + Math.sin(i * 1.1) * 42, 26 - i * 3, 0, 7); x.stroke(); }
+      x.beginPath(); x.moveTo(cx + 150, cy - 42); x.lineTo(cx + 178, cy - 70); x.lineTo(cx + 150, cy - 14); x.closePath(); x.fill();
+    } else if (bossKind === 'titan') {
+      // Chronos Titan: a clock face with hands.
+      x.beginPath(); x.arc(cx, cy, 72, 0, 7); x.stroke();
+      for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; x.beginPath(); x.moveTo(cx + Math.cos(a) * 60, cy + Math.sin(a) * 60); x.lineTo(cx + Math.cos(a) * 70, cy + Math.sin(a) * 70); x.stroke(); }
+      x.lineWidth = 8; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx, cy - 46); x.stroke(); x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + 34, cy + 12); x.stroke();
+    } else if (bossKind === 'seraph') {
+      // Omega Seraph: nested diamonds (tesseract).
+      x.save(); x.translate(cx, cy); x.rotate(Math.PI / 4);
+      x.strokeRect(-58, -58, 116, 116); x.strokeRect(-30, -30, 60, 60);
+      x.beginPath(); x.moveTo(-58, -58); x.lineTo(-30, -30); x.moveTo(58, -58); x.lineTo(30, -30); x.moveTo(-58, 58); x.lineTo(-30, 30); x.moveTo(58, 58); x.lineTo(30, 30); x.stroke();
+      x.restore();
+    } else {
+      // Obsidian Automaton: a dark angular cone with a halo ring.
+      x.beginPath(); x.moveTo(cx, cy - 78); x.lineTo(cx + 52, cy + 52); x.lineTo(cx - 52, cy + 52); x.closePath(); x.stroke();
+      x.beginPath(); x.arc(cx, cy - 10, 84, 0, 7); x.stroke();
+      x.beginPath(); x.arc(cx, cy - 26, 10, 0, 7); x.fill();
+    }
+    x.globalAlpha = 1;
+    // Soft dark vignette so the disc reads as a mirror set in a frame.
+    const v = x.createRadialGradient(256, 256, 150, 256, 256, 256);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.38)');
+    x.fillStyle = v; x.fillRect(0, 0, 512, 512);
+    return tex(c, false);
+  }
+  /** Floating level label for a mirror-hub portal: "LEVEL 1" over the level name. Transparent background. */
+  static createLevelLabel(line1, line2, color = '#ff007f') {
+    const [c, x] = mk(512, 176);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.shadowColor = 'rgba(0,0,0,0.9)'; x.shadowBlur = 10; x.shadowOffsetY = 3;
+    x.fillStyle = color; x.font = '900 62px sans-serif';
+    x.fillText(line1, 256, 48);
+    x.fillStyle = '#f2f6ff'; x.font = '800 40px sans-serif';
+    x.fillText(line2, 256, 122);
+    return tex(c, false);
+  }
   static createPlayingCard(suit = '#ff0055') {
     const [c, x] = mk(256, 384);
     x.fillStyle = '#12071f'; x.fillRect(0, 0, 256, 384);
