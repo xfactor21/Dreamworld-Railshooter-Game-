@@ -319,7 +319,7 @@ export class Omni3DEngine {
     // Boss arena anchor: no scenery may sit by the rail at the boss section
     // (the L2 boss used to pop up inside a building). Random landmarks are
     // re-rolled until they clear it.
-    const bossAnchor=this.railCurve.getPointAt(this.cfg.bossRules.at).add(new THREE.Vector3(0,4.5,0));
+    const bossAnchor=this._bossAnchorPoint();
     const clearOfBoss=(p)=>p.distanceTo(bossAnchor)>=34;
     for(let i=0;i<c.tuning.landmarks;i++){
       const base=this.railCurve.getPointAt(i/c.tuning.landmarks);
@@ -341,55 +341,107 @@ export class Omni3DEngine {
       m.position.copy(base).add(off); m.rotation.set(Math.random()*Math.PI,Math.random()*Math.PI,0); g.add(shadowed(m));
     }
     this.scene.add(g);
-    // Neon Void shoot-through-buildings: 3 towers planted ON the rail so the
-    // track runs straight through them. Each has very noticeable pink cracks
-    // (a jagged starburst of glowing fissures on both rail-entry faces plus
-    // a pink ring around the rail hole) and a shootable pink crack core
-    // floating just outside the entry face. Hit the core with your Xs and
-    // the whole tower shatters, clearing the rail. Unbroken towers just let
-    // the cart clip through (no penalty) — the cracks are the way through.
+    // Neon Void shoot-through-buildings: 4 towers planted ON the rail so the
+    // track runs straight through them (t 0.25 / 0.38 / 0.5 / 0.68). Each has
+    // very noticeable pink cracks (a jagged starburst of glowing fissures on
+    // both rail-entry faces plus a pink ring around the rail hole) and a
+    // shootable pink crack core floating just outside the entry face.
+    // NO explosion: each hit on the core worsens the cracks (stage 0 hairline
+    // -> stage 1 spreading fissures -> stage 2 heavy damage) and the 3rd hit
+    // finally bores a TUNNEL through the building along the rail. The tower
+    // stays standing with the tunnel through it; the cart passes through.
+    // Unbroken towers just let the cart clip through (no penalty).
     if(this.cfg.difficulty===2){
       this.crackTowers=[];
       const crackMat=new THREE.MeshBasicMaterial({ color: 0xff007f });
-      const mkCrackFace=(z)=>{
+      const mkCrackLayer=(count,lenMin,lenMax,thick,ringR,ringT)=>{
         const f=new THREE.Group();
-        for(let k=0;k<8;k++){
-          const a=(k/8)*Math.PI*2, len=1.1+((k*37)%10)/10*1.1;
-          const seg=new THREE.Mesh(new THREE.BoxGeometry(0.2,len,0.1),crackMat);
+        for(let k=0;k<count;k++){
+          const a=(k/count)*Math.PI*2+0.35, len=lenMin+((k*37)%10)/10*(lenMax-lenMin);
+          const seg=new THREE.Mesh(new THREE.BoxGeometry(thick,len,0.1),crackMat);
           seg.position.set(Math.cos(a)*len*0.5,Math.sin(a)*len*0.5,0); seg.rotation.z=a+Math.PI/2; f.add(seg);
-          const br=new THREE.Mesh(new THREE.BoxGeometry(0.14,0.8,0.1),crackMat);
+          const br=new THREE.Mesh(new THREE.BoxGeometry(thick*0.7,0.8,0.1),crackMat);
           br.position.set(Math.cos(a)*(len+0.3),Math.sin(a)*(len+0.3),0); br.rotation.z=a+Math.PI/2+0.7; f.add(br);
         }
-        const ring=new THREE.Mesh(new THREE.TorusGeometry(1.15,0.16,10,28),crackMat); f.add(ring);
-        f.position.z=z; return f;
+        if(ringR>0) f.add(new THREE.Mesh(new THREE.TorusGeometry(ringR,ringT,10,28),crackMat));
+        return f;
       };
-      for(let t of [0.25,0.5,0.68]){
+      const mkCrackFace=(z)=>{
+        const f=new THREE.Group();
+        const l0=mkCrackLayer(8,1.0,2.0,0.18,1.0,0.14);  // stage 0: hairline starburst
+        const l1=mkCrackLayer(6,1.4,2.2,0.28,1.35,0.2);  // stage 1: spreading fissures
+        const l2=mkCrackLayer(5,1.8,2.4,0.42,1.7,0.26);  // stage 2: heavy damage
+        l1.visible=false; l2.visible=false;
+        f.add(l0,l1,l2); f.userData.layers=[l0,l1,l2]; f.position.z=z; return f;
+      };
+      // Pink rim that frames the tunnel mouth once it opens (one per face).
+      const mkTunnelRim=(z)=>{
+        const f=new THREE.Group();
+        const h=new THREE.Mesh(new THREE.BoxGeometry(3.9,0.25,0.1),crackMat); h.position.y=2.6; f.add(h);
+        const b=h.clone(); b.position.y=-2.6; f.add(b);
+        const l=new THREE.Mesh(new THREE.BoxGeometry(0.25,5.4,0.1),crackMat); l.position.x=-1.85; f.add(l);
+        const r=l.clone(); r.position.x=1.85; f.add(r);
+        f.position.z=z; f.visible=false; return f;
+      };
+      for(let t of [0.25,0.38,0.5,0.68]){
         let pt=this.railCurve.getPointAt(t);
         if(!clearOfBoss(pt)){ t=Math.max(0.05,t-0.06); pt=this.railCurve.getPointAt(t); }
         const tan=this.railCurve.getTangentAt(t).normalize();
         const tg=new THREE.Group();
         const tower=new THREE.Mesh(new THREE.BoxGeometry(4.5,28,4.5),new THREE.MeshStandardMaterial({map:gt,metalness:0.9,roughness:0.15}));
         tower.castShadow=true; tg.add(tower);
-        tg.add(mkCrackFace(-2.32),mkCrackFace(2.32));
+        // Tunnel frame (hidden until the 3rd hit): four boxes forming a
+        // rectangular tube along the rail, 3.5 wide x 5 tall at rail level.
+        const tunnel=new THREE.Group();
+        const wallMat=new THREE.MeshStandardMaterial({map:gt,metalness:0.9,roughness:0.15});
+        const lw=new THREE.Mesh(new THREE.BoxGeometry(0.5,28,4.5),wallMat); lw.position.x=-2.0; tunnel.add(lw);
+        const rw=lw.clone(); rw.position.x=2.0; tunnel.add(rw);
+        const top=new THREE.Mesh(new THREE.BoxGeometry(3.5,11.5,4.5),wallMat); top.position.y=8.25; tunnel.add(top);
+        const bot=top.clone(); bot.position.y=-8.25; tunnel.add(bot);
+        tunnel.visible=false; tg.add(tunnel);
+        const faceA=mkCrackFace(-2.32), faceB=mkCrackFace(2.32);
+        const rimA=mkTunnelRim(-2.32), rimB=mkTunnelRim(2.32);
+        tg.add(faceA,faceB,rimA,rimB);
+        tg.userData={hits:0,solid:tower,tunnel,crackFaces:[faceA,faceB],rims:[rimA,rimB]};
         tg.position.copy(pt); tg.lookAt(pt.clone().add(tan));
         this.scene.add(tg); this.crackTowers.push(tg);
         // Shootable crack core: bright pink octahedron just outside the entry
         // face. Registered as a hazard so tap-fire, auto-fire and projectiles
-        // all target it; when it dies the tower shatters with it.
+        // all target it; hits worsen the cracks until the tunnel opens.
         const hz=new THREE.Mesh(new THREE.OctahedronGeometry(2.2,0),new THREE.MeshStandardMaterial({color:0xff007f,emissive:0xff007f,emissiveIntensity:1.2}));
         hz.position.copy(pt).addScaledVector(tan,-3.1); hz.userData={alive:true,radius:2.6,t,crackTower:tg}; hz.visible=false;
         this.scene.add(hz); this.hazards.push(hz);
       }
     }
   }
-  /** A crack tower's core was shot: shatter the whole building off the rail. */
-  _shatterCrackTower(tg){
-    if(!tg||!tg.parent) return;
+  /** A crack tower's core was hit: worsen the cracks one stage. The 3rd hit
+   *  bores the tunnel through; the building stays standing. Returns true when
+   *  the tunnel opened (the core is spent). */
+  _damageCrackTower(hz){
+    const tg=hz.userData.crackTower; if(!tg||!tg.parent) return false;
+    const st=tg.userData; st.hits=(st.hits||0)+1;
+    this.audio.playSpatialExplosion(hz.position,0.9);
+    this.vfx.emitBurst(hz.position,0xff007f,18,24);
+    if(st.hits<3){
+      // Show the next crack layer on both faces: the damage visibly spreads.
+      for(const f of st.crackFaces){ const L=f.userData.layers; if(L[st.hits]) L[st.hits].visible=true; }
+      this.score+=100; this._emitHud();
+      return false;
+    }
+    this._openCrackTunnel(tg);
+    return true;
+  }
+  /** The tunnel finally opens: swap the solid tower for the tunnel frame,
+   *  hide the crack faces, light the pink rim around the tunnel mouth. */
+  _openCrackTunnel(tg){
+    const st=tg.userData; if(!st||st.tunneled) return; st.tunneled=true;
+    st.solid.visible=false; st.tunnel.visible=true;
+    for(const f of st.crackFaces) f.visible=false;
+    for(const r of st.rims) r.visible=true;
     this.vfx.emitBurst(tg.position,this.cfg.primaryColor,40,34);
     this._spawnShockwave(tg.position,0xff007f,18);
     this.audio.playSpatialExplosion(tg.position,1.4);
     this.score+=500; this.kills++; this.combo=Math.min(this.cfg.rules.comboMax,this.combo+1);
-    tg.visible=false; this.scene.remove(tg);
     this._emitHud();
   }
   // Dormant look-alikes: same silhouettes, dim and motionless, harmless. Only the live ones move and track you.
@@ -403,6 +455,16 @@ export class Omni3DEngine {
       m.rotation.set(Math.random()*0.6,Math.random()*Math.PI*2,Math.random()*0.6); this.scene.add(m); this.decoys.push(m);
     }
   }
+  /** Boss arena anchor: set BACK from the rail (16u lateral + 8u up) so the
+   *  boss holds a real standoff and never crowds the cart. The boss orbits
+   *  this point; the anchor is also the landmark keep-out centre. */
+  _bossAnchorPoint(){
+    const at=this.cfg.bossRules.at;
+    const pt=this.railCurve.getPointAt(at);
+    const tan=this.railCurve.getTangentAt(at).normalize();
+    const right=new THREE.Vector3().crossVectors(tan,new THREE.Vector3(0,1,0)).normalize();
+    return pt.clone().addScaledVector(right,16).add(new THREE.Vector3(0,8,0));
+  }
   _createEnemy(def,isBoss){
     const id=this.cfg.difficulty, kind=isBoss?'boss':def.kind, A=isBoss?{hp:1,col:0xff0055,score:2500,r:6.4,mass:12,drag:3,dmg:8,cd:3.2,...(this.cfg.bossArchetype||{})}:this.cfg.archetypes[kind];
     const group=new THREE.Group(), model=def.build(this.cfg.primaryColor,this.cfg.secondaryColor);
@@ -415,7 +477,7 @@ export class Omni3DEngine {
     const hitbox=new THREE.Mesh(new THREE.SphereGeometry(R,10,10),new THREE.MeshBasicMaterial({visible:false}));
     group.add(model,ring,hpBg,hpFill,hitbox);
     const maxHp=isBoss?(this.cfg.bossRules.hpBase+id*this.cfg.bossRules.hpPerDifficulty):Math.max(1,Math.round((2+id)*A.hp));
-    const body=this.physics.addBody(new PhysicsBody3D(group,{mass:A.mass,radius:R*0.85,useGravity:false,drag:A.drag,restitution:0.6,maxSpeed:isBoss?20:45}));
+    const body=this.physics.addBody(new PhysicsBody3D(group,{mass:A.mass,radius:R*0.85,useGravity:false,drag:A.drag,restitution:0.6,maxSpeed:isBoss?30:45}));
     group.userData={core:model,ring,hpBg,hpFill,body,isBoss,kind,name:def.name,face:!!def.face,health:maxHp,maxHealth:maxHp,alive:true,
       cooldown:2.5+Math.random()*3.5,orbitAngle:Math.random()*Math.PI*2,hitR:R,score:A.score,dmg:A.dmg,cd:A.cd,diving:false,shot:isBoss?this.cfg.bossRules.shot:(A.shot||'single')};
     return group;
@@ -452,7 +514,7 @@ export class Omni3DEngine {
       }
     });
     this.boss=this._createEnemy(defs.boss,true); const bu=this.boss.userData;
-    this.boss.position.copy(this.railCurve.getPointAt(this.cfg.bossRules.at)).add(new THREE.Vector3(0,4.5,0));
+    this.boss.position.copy(this._bossAnchorPoint());
     bu.anchorPos=this.boss.position.clone(); bu.t=this.cfg.bossRules.at; if(!this.cfg.bossRules.enabled) bu.alive=false; bu.active=false; bu.spawnAge=0; this.boss.visible=false; this.physics.removeBody(bu.body);
     this.scene.add(this.boss); this.enemies.push(this.boss);
     // Boss readability (audit D3): a light that rides between the camera and the boss
@@ -827,9 +889,15 @@ export class Omni3DEngine {
         }
         if(!hit) for(const hz of this.hazards){
           if(hz.userData.alive&&hz.visible&&PhysicsWorld3D.intersectSegmentSphere(u.prevPos,p.position,hz.position,2.7)){
-            hit=true; hz.userData.alive=false; hz.visible=false; this.shotsHit++;
-            this.audio.playSpatialExplosion(hz.position,1.4); this.vfx.emitBurst(hz.position,0xff0055,32,34); this._spawnShockwave(hz.position,0xff0055,17);
-            if(hz.userData.crackTower) this._shatterCrackTower(hz.userData.crackTower);
+            hit=true; this.shotsHit++;
+            if(hz.userData.crackTower){
+              // Crack tower: each hit worsens the cracks; the core stays
+              // shootable until the 3rd hit bores the tunnel through.
+              if(this._damageCrackTower(hz)){ hz.userData.alive=false; hz.visible=false; }
+            } else {
+              hz.userData.alive=false; hz.visible=false;
+              this.audio.playSpatialExplosion(hz.position,1.4); this.vfx.emitBurst(hz.position,0xff0055,32,34); this._spawnShockwave(hz.position,0xff0055,17);
+            }
             this.enemies.forEach(en=>{
               if(en.userData.alive&&en.userData.active&&en.position.distanceTo(hz.position)<17){
                 en.userData.body.applyImpulse(en.position.clone().sub(hz.position).normalize().multiplyScalar(32)); this._damageEnemy(en,4);

@@ -30,7 +30,29 @@ export const ENEMY_DEFS = {
       { name: 'SENTINEL', kind: 'sniper', face: true, build: (P, Q) => G(M(new B(0.8, 0.8, 4.6), dark(0x061a2a)), M(new T(1.1, 0.15, 8, 20), mat(Q, 0.9), [0, 0, 0.4]), M(S(0.55), mat(Q, 1), [0, 0, 2.5]), M(new B(2.6, 0.15, 0.15), mat(P, 0.8), [0, 0, -1])) },
       { name: 'HIVE MOTHER', kind: 'tank', build: (P, Q) => { const g = G(M(new THREE.IcosahedronGeometry(1.8, 0), mat(P, 0.35))); for (let i = 0; i < 12; i++) { const y = 1 - (i / 11) * 2, r = Math.sqrt(1 - y * y), a = i * 2.4; spike(g, new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r), 0.9, mat(Q, 0.9)); } return g; } },
     ],
-    boss: { name: 'CYBER-LEVIATHAN', build: (P, Q) => { const g = G(); for (let i = 0; i < 7; i++) g.add(M(S(2.1 - i * 0.22), mat(i % 2 ? Q : P, 0.5), [Math.sin(i * 0.9) * 2.4, 3.2 - i * 1.25, -i * 0.5])); g.add(M(new K(1.6, 3.2, 8), mat(P, 0.8), [0, 4.6, 1.2], [0.5, 0, 0]), M(S(0.4), mat(0xffffff, 1.4), [-0.9, 3.6, 1.6]), M(S(0.4), mat(0xffffff, 1.4), [0.9, 3.6, 1.6])); return g; } },
+    boss: { name: 'CYBER-LEVIATHAN', build: (P, Q) => {
+      // Cyber-leviathan, readable at a distance: a long segmented serpent
+      // (bright alternating neon, glowing rings between segments, dorsal
+      // spikes), a big angular skull with huge glowing eyes and an open jaw,
+      // a crown of spikes, and a blade tail fin.
+      const g = G();
+      const seg = [[0, 3.4, 0, 2.5], [2.2, 2.0, -0.9, 2.3], [3.6, 0.4, -1.8, 2.1], [3.4, -1.4, -2.7, 1.9], [2.0, -3.0, -3.6, 1.7], [0.0, -4.4, -4.5, 1.5], [-2.0, -5.6, -5.4, 1.3], [-3.6, -6.6, -6.3, 1.1]];
+      seg.forEach((s, i) => {
+        g.add(M(S(s[3]), mat(i % 2 ? Q : P, 0.85), [s[0], s[1], s[2]]));
+        if (i < seg.length - 1) { const n = seg[i + 1]; g.add(M(new T(s[3] * 0.8, 0.22, 8, 20), mat(Q, 1.2), [(s[0] + n[0]) / 2, (s[1] + n[1]) / 2, (s[2] + n[2]) / 2], [Math.PI / 2, 0, 0.6])); }
+        g.add(M(new K(0.4, 1.6, 6), mat(Q, 1.2), [s[0], s[1] + s[3] * 0.95, s[2]]));
+      });
+      // Skull: angular pyramid snout, open lower jaw, huge glowing eyes.
+      g.add(M(new K(2.0, 4.0, 4), mat(P, 0.9), [0, 6.2, 0.8], [0.4, Math.PI / 4, 0]));
+      g.add(M(new B(2.4, 0.9, 2.8), mat(Q, 1.0), [0, 4.9, 1.8]));
+      g.add(M(S(0.6), mat(0xffffff, 1.8), [-1.0, 5.9, 2.2]));
+      g.add(M(S(0.6), mat(0xffffff, 1.8), [1.0, 5.9, 2.2]));
+      g.add(M(new B(1.8, 0.25, 0.2), mat(Q, 1.4), [0, 5.2, 2.6]));
+      for (let i = -1; i <= 1; i++) g.add(M(new K(0.32, 2.0, 6), mat(Q, 1.3), [i * 1.1, 7.6, 0.4]));
+      // Tail fin: flattened pink blade.
+      g.add(M(new K(1.1, 2.6, 4), mat(Q, 1.0), [-4.4, -7.4, -6.8], [0, 0, 2.4]));
+      return g;
+    } },
   },
   3: { // Clockwork Tower
     grunts: [
@@ -59,7 +81,7 @@ export const DREAMWORLD={
   name:'xFactor in Dreamworld',
   worlds:{
     1:W(1,{name:"Burrow Floor",bossName:"THE OBSIDIAN AUTOMATON",primaryHex:'#ff007f',secondaryHex:'#00f3ff',fogColor:0x070210,weaponName:'Tier 1: Dual X-Shuriken • single shot',baseSpeed:0.0065,landmarkStyle:'cards',tuning:{fogDensity:0.016}}),
-    2:W(2,{name:'Neon Void',bossName:'CYBER-LEVIATHAN OVERMIND',primaryHex:'#00f3ff',secondaryHex:'#ff007f',fogColor:0x020814,weaponName:'Tier 2: Twin Plasma X-Cutters • dual spread',baseSpeed:0.0072,landmarkStyle:'towers',track:{kind:'figure8'},tuning:{waveSize:3,enemyCount:33,fogDensity:0.018},unlock:[0,0.12,0.28,0.45],bossRules:{hpBase:55,shot:'fan5'},bossArchetype:{dmg:14,cd:1.9}}),
+    2:W(2,{name:'Neon Void',bossName:'CYBER-LEVIATHAN OVERMIND',primaryHex:'#00f3ff',secondaryHex:'#ff007f',fogColor:0x020814,weaponName:'Tier 2: Twin Plasma X-Cutters • dual spread',baseSpeed:0.0072,landmarkStyle:'towers',track:{kind:'figure8'},tuning:{waveSize:3,enemyCount:33,fogDensity:0.018},unlock:[0,0.12,0.28,0.45],bossRules:{hpBase:85,shot:'fan5'},bossArchetype:{dmg:20,cd:1.4}}),
     3:W(3,{name:'Clockwork Tower',bossName:'CHRONOS PENDULUM TITAN',primaryHex:'#ffaa00',secondaryHex:'#ff0055',fogColor:0x110802,weaponName:'Tier 3: Chrono-Burst X-Glaive • triple + splash',baseSpeed:0.0080,landmarkStyle:'gears',track:{kind:'ascent',rise:70},tuning:{waveSize:5,enemyCount:35,fogDensity:0.016},ambushes:[{a:0.35,b:0.45,timeout:16}],bossRules:{shot:'fan5'}}),
     4:W(4,{name:'Monolith',bossName:'OMEGA TESSERACT SERAPH',primaryHex:'#b700ff',secondaryHex:'#00f3ff',fogColor:0x060012,weaponName:'Tier 4: Omega Hyper-X • triple, piercing, homing',baseSpeed:0.0088,landmarkStyle:'shards',track:{kind:'ascent',rise:120,turns:4},tuning:{waveSize:5,enemyCount:40,fogDensity:0.017},ambushes:[{a:0.3,b:0.38,timeout:18},{a:0.6,b:0.68}],bossRules:{hpBase:34,shot:'ring'},rules:{damageScale:1.15}})
   }

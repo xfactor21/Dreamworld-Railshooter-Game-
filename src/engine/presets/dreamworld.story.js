@@ -30,10 +30,12 @@ export const STORY = {
     who: 'leviathan', bossIntro: 'I have been awake since the first reflection. You are late.', half: 'Break me and I only multiply.',
     win: [{ speaker: 'ego', text: 'Static in my teeth. Next mirror.' }],
     extra: [{ id: 'w2-dart', when: { type: 'wake', name: 'VOID DART' }, speaker: 'ego', text: ['Dart. Closing fast. Too fast.', 'That one is coming for me.'], cycle: true, repeat: true, cooldown: 25 },
-      // Shoot-through-buildings: the rail runs through 3 towers (t 0.25 / 0.5 /
-      // 0.68). Each has pink cracks — shoot the crack core to shatter it.
-      // The first line prompts the mechanic; the next two remind.
+      // Shoot-through-buildings: the rail runs through 4 towers (t 0.25 /
+      // 0.38 / 0.5 / 0.68). Each has pink cracks — shoot the crack core to
+      // bore a tunnel through it. The first line prompts the mechanic; the
+      // next three remind.
       { id: 'w2-crack1', when: { type: 'progress', at: 0.22 }, priority: 2, speaker: 'ego', text: 'Oh crap. I better hope my Xs can get me through that.' },
+      { id: 'w2-crack1b', when: { type: 'progress', at: 0.34 }, priority: 2, speaker: 'ego', text: 'Another one. Keep aiming for the pink.' },
       { id: 'w2-crack2', when: { type: 'progress', at: 0.47 }, priority: 2, speaker: 'ego', text: "Let's try this again." },
       { id: 'w2-crack3', when: { type: 'progress', at: 0.65 }, priority: 2, speaker: 'ego', text: 'Again. Aim for the pink.' }] }) },
   3: { speakers: S, minGap: 6, lines: common(3, {
