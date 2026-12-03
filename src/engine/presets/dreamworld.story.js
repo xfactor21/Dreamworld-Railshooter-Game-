@@ -9,6 +9,10 @@ const common = (n, o) => [
   { id: `w${n}-lull`, when: { type: 'lull', seconds: 22 }, repeat: true, cooldown: 38, cycle: true, speaker: 'ego', text: o.lull },
   { id: `w${n}-boss`, when: { type: 'wake', boss: true }, priority: 3, fx: [{ focus: 'boss', seconds: 3.5 }, { timeScale: 0.5, seconds: 2 }], beats: [{ speaker: o.who, text: o.bossIntro, hold: 3 }] },
   { id: `w${n}-half`, when: { type: 'bossPhase' }, priority: 3, speaker: o.who, text: o.half },
+  // Boss outro: fired by the engine ~3s after the boss dies (event 'bossOutro').
+  // TEXT-ONLY — no TTS: Chris records Ego himself, so there is no clip to
+  // generate. The clip id is the line id, so his recording slots in later.
+  { id: `w${n}-outro`, when: { type: 'bossOutro' }, priority: 3, speaker: 'ego', text: o.outro },
   { id: `w${n}-win`, when: { type: 'levelComplete' }, priority: 3, beats: o.win },
   { id: `w${n}-dead`, when: { type: 'gameOver' }, priority: 3, beats: [{ speaker: 'voice', text: 'The glass keeps what it takes.' }, { speaker: 'chris', text: 'Not yet. Again, Ego.' }] },
   ...(o.extra || []),
@@ -19,6 +23,7 @@ export const STORY = {
     lull: ['Quiet. I hate the quiet.', 'Where did everything go?', 'Too quiet. Somebody is loading a gun made of cards.'],
     who: 'automaton', bossIntro: 'I was built to keep you down here. I do not fail.', half: 'You are not the first thing to crack in this place.',
     win: [{ speaker: 'ego', text: 'One mirror down. The rail goes up.' }],
+    outro: "One down. Three to go. Honestly? I wasn't sure I'd make it this far.",
     extra: [
       { id: 'w1-first', when: { type: 'wake', kind: 'shooter' }, speaker: 'ego', text: 'Cards. Of course it is cards.', fx: [{ focus: 'nearest', seconds: 2.5 }] },
       { id: 'w1-teapot', when: { type: 'wake', name: 'MAD TEAPOT' }, speaker: 'ego', text: ['That teapot is not pouring tea. It is pouring trouble.', 'Whistling. Getting closer.'], cycle: true, repeat: true, cooldown: 25 },
@@ -29,6 +34,7 @@ export const STORY = {
     lull: ['Nothing on the scope. That is worse than something.', 'The void is holding its breath.', 'Static. Just static.'],
     who: 'leviathan', bossIntro: 'I have been awake since the first reflection. You are late.', half: 'Break me and I only multiply.',
     win: [{ speaker: 'ego', text: 'Static in my teeth. Next mirror.' }],
+    outro: "Static's gone quiet. Two more mirrors — and the void can keep its secrets.",
     extra: [{ id: 'w2-dart', when: { type: 'wake', name: 'VOID DART' }, speaker: 'ego', text: ['Dart. Closing fast. Too fast.', 'That one is coming for me.'], cycle: true, repeat: true, cooldown: 25 },
       // Shoot-through-buildings: the rail runs through 4 towers (t 0.25 /
       // 0.38 / 0.5 / 0.68). Each has pink cracks — shoot the crack core to
@@ -43,11 +49,13 @@ export const STORY = {
     lull: ['The ticking stopped. Why did it stop?', 'Waiting. Everything here is waiting.', 'Counting down. Something is counting down.'],
     who: 'chronos', bossIntro: 'Late again. You are always late.', half: 'Time bends. You will not.',
     win: [{ speaker: 'ego', text: 'Time. I took some back.' }],
+    outro: "The clock's still ticking, but now it's ticking for me. One mirror left.",
     extra: [{ id: 'w3-bomb', when: { type: 'wake', name: 'TICK BOMB' }, speaker: 'ego', text: ['Tick bomb. Do not let it finish.', 'That ticking is for me.'], cycle: true, repeat: true, cooldown: 25 }] }) },
   4: { speakers: S, minGap: 6, lines: common(4, {
     intro: [{ speaker: 'chris', text: 'The last mirror shows what you are. Look anyway.', hold: 3 }],
     lull: ['Almost there. Do not look back.', 'I can hear the alarm. Or is that my heart?', 'Climb. Just climb.'],
     who: 'seraph', bossIntro: 'Come closer. Let me see you.', half: 'Every wing is a door.',
     win: [{ speaker: 'ego', text: 'The surface. I can see it.' }],
+    outro: "Last mirror down. The surface is right there. Don't wake me up yet.",
     extra: [{ id: 'w4-mono', when: { type: 'wake', name: 'MONOLITH' }, speaker: 'voice', text: 'It has been standing here since before you slept. It is not leaving.' }] }) },
 };

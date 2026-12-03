@@ -71,6 +71,11 @@ export class Omni3DEngine {
     this.recoilVel=new THREE.Vector3(); this.recoilPos=new THREE.Vector3();
     this.score=0; this.combo=1; this.maxHealth=this.cfg.rules.playerHealth; this.health=this.maxHealth; this.empCharge=100; this.kills=0; this.shotsFired=0; this.shotsHit=0; this.fps=60;
     this.enemies=[]; this.hazards=[]; this.projectiles=[]; this.enemyOrbs=[]; this.shockwaves=[];
+    // Boss outro + level intro cinematic state (see _updateCinematic).
+    // outro: null until the boss dies; intro runs for the first ~3s of a level.
+    this.outro=null; this.intro={t:0,active:true,dur:3}; this._thirdPerson=false;
+    this.on('kill',k=>{ if(k&&k.boss) this._startBossOutro(); });
+    this.on('dialogueEnd',d=>{ if(this.outro&&d&&d.id===this.outro.lineId) this._beginOutroFade(); });
     this._initScene(); this._buildWorld(); this._buildPlayerRig(); this._spawnAIGroup(); this._bindInputs(); this._startMainLoop();
     if(this.cfg.story) this.use(new Narrator(this.cfg.story));
   }
@@ -136,8 +141,154 @@ export class Omni3DEngine {
     const m2=new THREE.MeshStandardMaterial({color:0x111111,emissive:0xff007f,emissiveIntensity:0.3});
     const lg=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.24,0.92),m1); lg.position.set(-0.78,-0.45,-1.1);
     const rg=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.24,0.92),m2); rg.position.set(0.78,-0.45,-1.1);
+    // Cockpit glow ramp (level-start): every cockpit emissive material + the
+    // hand studio lights register here with their full-strength base value;
+    // _updateHands scales them 35% -> 100% over the first ~3s of the level.
+    this._cockpitGlow=[{mat:m1,base:0.3},{mat:m2,base:0.3}];
+    this._levelGlowT=0;
     this.cockpit.add(lg,rg); this.scene.add(this.cockpit); this._buildCart();
-    this._buildCockpitFurniture();
+    this._buildCockpitFurniture(); this._buildThirdPersonRig();
+  }
+  // Third-person rig: the SAME cart Ego builds in the hub (buildCartParts with
+  // baseCart:true + the current cartParts) with a small procedural chibi Ego
+  // seated in it. Synchronous — no GLB load — so it can appear instantly at
+  // the level intro and the boss outro. The rig is hidden in normal
+  // first-person play and only shown while _updateCinematic drives the
+  // chase camera. Front is -Z, matching the cart; the chibi faces -Z too.
+  // The cart's wheels bottom out at local y≈-1.85, so the rig rides ~0.55u
+  // above the locomotion point (rail tube top) — see _updateCinematic.
+  _buildThirdPersonRig(){
+    const rig=new THREE.Group();
+    rig.add(buildCartParts(this.cfg.cartParts||[],this.cfg.primaryColor,this.cfg.secondaryColor,{baseCart:true}));
+    rig.add(this._buildChibiEgo());
+    const lamp=new THREE.PointLight(0xff007f,5,14,1); lamp.position.set(0,1,1); rig.add(lamp);
+    rig.visible=false; this.scene.add(rig); this.tpRig=rig;
+  }
+  // Chibi Ego, same look as the Mirror Hub character (hub.js): big round
+  // head, pink/black horizontally striped beanie, two glowing pink X eyes,
+  // small dark body with pink-striped arms/legs and a pink X on the chest
+  // (smaller one on the back). Built inline here — hub.js does not export
+  // its character and explore.js's defaultAvatar is the old visor look.
+  // Scaled ~0.62 to sit in the cart; arms angled forward as if holding on.
+  _buildChibiEgo(){
+    const g=new THREE.Group();
+    const dark=new THREE.MeshStandardMaterial({color:0x1b1226,emissive:0x0d0618,emissiveIntensity:0.6,roughness:0.8,metalness:0.1});
+    const pinkMat=new THREE.MeshStandardMaterial({color:0xff007f,emissive:0xff007f,emissiveIntensity:1.4,roughness:0.4});
+    const blackMat=new THREE.MeshStandardMaterial({color:0x0a0a10,roughness:0.9,metalness:0.05});
+    const pinkGlow=new THREE.MeshBasicMaterial({color:0xff007f});
+    const makeX=(w,t)=>{ const x=new THREE.Group();
+      const b1=new THREE.Mesh(new THREE.BoxGeometry(w,t,0.02),pinkGlow); b1.rotation.z=Math.PI/4;
+      const b2=new THREE.Mesh(new THREE.BoxGeometry(w,t,0.02),pinkGlow); b2.rotation.z=-Math.PI/4;
+      x.add(b1,b2); return x; };
+    for(const sx of [-1,1]){
+      const leg=new THREE.Mesh(new THREE.CapsuleGeometry(0.11,0.14,6,12),dark);
+      leg.position.set(sx*0.14,0.22,0); g.add(leg);
+      const stripe=new THREE.Mesh(new THREE.TorusGeometry(0.115,0.022,8,20),pinkMat);
+      stripe.rotation.x=Math.PI/2; stripe.position.set(sx*0.14,0.24,0); g.add(stripe);
+      const shoe=new THREE.Mesh(new THREE.SphereGeometry(0.12,14,10),dark);
+      shoe.scale.set(1,0.6,1.35); shoe.position.set(sx*0.14,0.07,0.04); g.add(shoe);
+    }
+    const torso=new THREE.Mesh(new THREE.SphereGeometry(0.34,20,16),dark);
+    torso.scale.set(1.05,0.88,0.85); torso.position.y=0.6; g.add(torso);
+    const chestX=makeX(0.24,0.05); chestX.position.set(0,0.62,0.29); g.add(chestX);
+    const backX=makeX(0.2,0.045); backX.position.set(0,0.62,-0.29); backX.rotation.y=Math.PI; g.add(backX);
+    for(const sx of [-1,1]){
+      const arm=new THREE.Group(); arm.position.set(sx*0.36,0.62,0); arm.rotation.z=sx*-0.18; arm.rotation.x=-0.8;
+      const limb=new THREE.Mesh(new THREE.CapsuleGeometry(0.09,0.16,6,12),dark); arm.add(limb);
+      const armStripe=new THREE.Mesh(new THREE.TorusGeometry(0.095,0.02,8,20),pinkMat);
+      armStripe.rotation.x=Math.PI/2; armStripe.position.y=-0.02; arm.add(armStripe);
+      g.add(arm);
+    }
+    const head=new THREE.Mesh(new THREE.SphereGeometry(0.42,24,18),dark);
+    head.position.y=1.12; g.add(head);
+    for(const [y,rTop,rBottom,mat] of [[1.18,0.4,0.425,pinkMat],[1.28,0.36,0.4,blackMat],[1.38,0.3,0.36,pinkMat],[1.47,0.235,0.3,blackMat]]){
+      const band=new THREE.Mesh(new THREE.CylinderGeometry(rTop,rBottom,0.11,24),mat);
+      band.position.y=y; g.add(band);
+    }
+    const brim=new THREE.Mesh(new THREE.TorusGeometry(0.43,0.035,10,24),pinkMat);
+    brim.rotation.x=Math.PI/2; brim.position.y=1.14; g.add(brim);
+    const cap=new THREE.Mesh(new THREE.SphereGeometry(0.235,20,12,0,Math.PI*2,0,Math.PI/2),pinkMat);
+    cap.scale.y=0.55; cap.position.y=1.5; g.add(cap);
+    for(const sx of [-1,1]){
+      const eye=makeX(0.17,0.04);
+      eye.position.set(sx*0.16,1.13,0.38); eye.rotation.y=sx*0.35; g.add(eye);
+    }
+    // Seated in the cart: feet on the plank bed (local y≈-0.88), toward the
+    // rear of the bed, facing forward (-Z, so rotate π from the hub's +Z).
+    g.scale.setScalar(0.62); g.position.set(0,-0.88,0.35); g.rotation.y=Math.PI;
+    return g;
+  }
+  /** Boss outro: armed the moment the boss dies (kill event, boss:true).
+   *  The cart keeps riding; at t=3s the engine emits 'bossOutro' (Narrator
+   *  plays the w${n}-outro line); at t=4s the camera cuts to third-person;
+   *  when the line ends (dialogueEnd) the screen fades to black over ~1s
+   *  and _finish(true) runs the results screen. Safety: if the line never
+   *  plays/ends, the fade starts at t=13s and the finish is forced at t=15s,
+   *  so the post-boss dead stretch can never exceed ~15s — and normally ends
+   *  in ~7s. The outro owns the finish: the normal finishAt check is
+   *  guarded while it runs. */
+  _startBossOutro(){
+    if(this.outro||this.finished) return;
+    this.outro={t:0,emitted:false,tp:false,phase:'ride',fade:0,lineId:`w${this.cfg.difficulty}-outro`};
+  }
+  _beginOutroFade(){
+    if(!this.outro||this.outro.phase==='fade'||this.finished) return;
+    this.outro.phase='fade'; this.outro.fade=0;
+  }
+  // Level intro + boss outro cinematic driver. Runs every tick after the
+  // locomotion update; when third-person is active it places the rig on the
+  // rail and overrides the camera with a chase cam (the locomotion already
+  // advanced pathProgress, so the cart is genuinely moving underneath).
+  // INTRO (first ~3s of the level): fade in from black (introFade HUD state,
+  // App.jsx draws the overlay), chase cam dollies in from ~6.5u to ~4.5u
+  // behind the cart, then snaps to first-person. The player cannot take
+  // damage during the intro (see _playerHit).
+  // OUTRO: first-person ride for 3s, narration at t=3s, third-person ~1s
+  // (real time) into the narration, fade to black when the line ends,
+  // then finish.
+  _updateCinematic(dt){
+    let tp=false;
+    if(this.intro&&this.intro.active){
+      this.intro.t+=dt;
+      if(this.intro.t>=this.intro.dur){ this.intro.active=false; }
+      else {
+        tp=true;
+        const k=this.intro.t/this.intro.dur; // 0 -> 1 over the dolly-in
+        this._placeThirdPerson(6.5+(4.5-6.5)*k,2.4+(2.2-2.4)*k);
+      }
+    }
+    if(this.outro&&!this.finished){
+      const o=this.outro; o.t+=dt;
+      if(o.t>=3&&!o.emitted){ o.emitted=true; o.lineStartReal=performance.now(); this._emit('bossOutro'); }
+      // Third-person ~1s (REAL time) into the narration. The Narrator's line
+      // runs on real-time setTimeout while o.t advances in game time, so on a
+      // slow device the line can end before game-time t=4 and third-person
+      // would never engage. Real time keeps the ~1s beat at any frame rate.
+      if(o.emitted&&performance.now()-(o.lineStartReal||0)>=1000) o.tp=true;
+      if(o.tp) tp=true;
+      if(o.phase==='fade'){
+        o.fade=Math.min(1,o.fade+dt/1.0);
+        if(o.fade>=1){ this._finish(true); return; }
+      } else if(o.t>=13) this._beginOutroFade();
+      if(o.t>=15){ this._finish(true); return; }
+      if(o.tp) this._placeThirdPerson(4.5,2.2);
+    }
+    this._thirdPerson=tp;
+    if(this.tpRig) this.tpRig.visible=tp;
+  }
+  /** Put the rig on the rail at the locomotion position, facing down the
+   *  track, and the camera `dist` behind it and `height` above it, looking
+   *  at Ego. Bank roll is folded in so the cart leans into turns. */
+  _placeThirdPerson(dist,height){
+    const loc=this.locomotion, rig=this.tpRig; if(!rig) return;
+    rig.position.copy(loc.position); rig.position.y+=0.55;
+    const roll=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),loc.bank);
+    rig.quaternion.copy(loc.railQuat).multiply(roll);
+    const fwd=loc.tangent.clone().normalize();
+    this.camera.position.copy(rig.position).addScaledVector(fwd,-dist).add(new THREE.Vector3(0,height,0));
+    this._tpLook=this._tpLook||new THREE.Vector3();
+    this._tpLook.copy(rig.position).add(new THREE.Vector3(0,0.45,0));
+    this.camera.lookAt(this._tpLook);
   }
   // P7: permanent cart hood/front + procedural hands (cockpit furniture, not owned parts).
   // Hands live on layer 1 with their own small studio lights: the pink player
@@ -158,13 +309,16 @@ export class Omni3DEngine {
     const rivetMat=new THREE.MeshStandardMaterial({color:0xc0c8d8,emissive:0x000000,emissiveIntensity:0,metalness:0.9,roughness:0.3});
     const darkPanel=new THREE.MeshBasicMaterial({color:0x12081c});
     const frameMat=new THREE.MeshBasicMaterial({color:0x2e1f3d});
-    // Hood: a real cart front at the bottom of the view — wide panel with angled
-    // side wings, rivets along the top, a pink neon X on the face, twin pink
-    // headlamps, a bumper bar, and struts tying it to the side rails. No
-    // under-glow: the only glow on the cart is pink neon.
-    // Top edge sits above the dialogue banner (NDC ~-0.47) so the trim stays visible while lines play.
-    // Panel is MeshBasicMaterial (unlit) — the pink player light at the camera would wash a lit dark panel magenta.
-    const hood=new THREE.Group(); hood.position.set(0,-0.60,-1.3); hood.rotation.x=-0.5;
+    // Hood: the SAME cart Ego builds in the hub, seen from the driver's seat.
+    // It evolves with this.cfg.cartParts (fixed per night): 0-1 parts it is the
+    // crappy wooden-plank front; frame lays a clean deck + neon rails over it;
+    // wheels add steel + pink neon hub rings; lantern hangs a caged lantern on
+    // the front; brake/engine/polish add their own small touches. Layout (panel,
+    // rivets, pink X, twin headlamps, bumper, struts) is unchanged.
+    // Pulled slightly back/down vs before so less of it sits in frame at level start.
+    const parts=this.cfg.cartParts||[]; const has=(p)=>parts.includes(p);
+    this._cockpitGlow.push({mat:pink,base:1.2},{mat:pinkDim,base:0.35},{mat:pinkMid,base:0.6});
+    const hood=new THREE.Group(); hood.position.set(0,-0.64,-1.38); hood.rotation.x=-0.5;
     // Muted frame behind the panel so the cart front has a readable silhouette.
     const frame=new THREE.Mesh(new THREE.BoxGeometry(2.38,0.42,0.02),frameMat);
     frame.position.set(0,0,-0.015); hood.add(frame);
@@ -201,6 +355,68 @@ export class Omni3DEngine {
     // Bumper bar along the bottom edge (no under-glow — pink neon only).
     const bumper=new THREE.Mesh(new THREE.BoxGeometry(2.0,0.045,0.05),steel);
     bumper.position.set(0,-0.185,0.03); hood.add(bumper);
+    // ---- Per-part hood evolution (same cart as the hub, same part names). ----
+    const woodMat=(c)=>new THREE.MeshStandardMaterial({color:c,roughness:0.95,metalness:0.05});
+    if(!has('frame')){
+      // Base cart (0-1 parts): crooked wooden planks nailed over the panel,
+      // same tones/tilts as the hub base cart's plank bed.
+      const plankTones=[0x4a2f1d,0x5a3a22,0x3d2718,0x54401f,0x452c1a];
+      const plankTilt=[-0.02,0.03,-0.01,0.025,-0.02];
+      for(let i=0;i<5;i++){
+        const pl=new THREE.Mesh(new THREE.BoxGeometry(0.44,0.32,0.015),woodMat(plankTones[i]));
+        pl.position.set(-0.88+i*0.44,0,0.035); pl.rotation.z=plankTilt[i]; hood.add(pl);
+      }
+    } else {
+      // Frame: a clean steel deck plate over the rough planks + neon crossbars.
+      const deck=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.34,0.02),new THREE.MeshStandardMaterial({color:0x241a30,metalness:0.85,roughness:0.3}));
+      deck.position.set(0,0,0.035); hood.add(deck);
+      for(const y of [-0.14,0.14]){
+        const bar=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.02,0.02),pinkMid);
+        bar.position.set(0,y,0.05); hood.add(bar);
+      }
+    }
+    if(has('wheels')){
+      // Wheels: steel + pink neon hub rings around the headlamps.
+      for(const s of [-1,1]){
+        const ring=new THREE.Mesh(new THREE.TorusGeometry(0.075,0.012,8,20),pinkMid);
+        ring.position.set(s*0.82,-0.06,0.05); hood.add(ring);
+        const hubCap=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.02,10),steel);
+        hubCap.rotation.x=Math.PI/2; hubCap.position.set(s*0.82,-0.06,0.055); hood.add(hubCap);
+      }
+    }
+    if(has('lantern')){
+      // Lantern: a small caged lantern mounted on the front, above the trim.
+      const lant=new THREE.Group(); lant.position.set(0,0.30,0.03);
+      const lbox=new THREE.Mesh(new THREE.BoxGeometry(0.13,0.13,0.13),new THREE.MeshStandardMaterial({color:0x15081f,metalness:0.8,roughness:0.4}));
+      lant.add(lbox);
+      const bulb=new THREE.Mesh(new THREE.SphereGeometry(0.055,10,8),pinkMid); bulb.position.z=-0.02; lant.add(bulb);
+      for(let i=0;i<4;i++){ const a=(i/4)*Math.PI*2; const bar=new THREE.Mesh(new THREE.CylinderGeometry(0.008,0.008,0.16,6),steel); bar.position.set(Math.cos(a)*0.075,0,-0.02+Math.sin(a)*0.075); lant.add(bar); }
+      const cap=new THREE.Mesh(new THREE.ConeGeometry(0.07,0.06,8),steel); cap.position.y=0.09; lant.add(cap);
+      hood.add(lant);
+    }
+    if(has('brake')){
+      // Brake: a small lever on the right wing with a pink grip tip.
+      const lever=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.22,0.04),steel);
+      lever.position.set(1.02,0.20,0.02); lever.rotation.z=-0.5; hood.add(lever);
+      const grip=new THREE.Mesh(new THREE.SphereGeometry(0.035,8,6),pinkMid);
+      grip.position.set(1.07,0.30,0.02); hood.add(grip);
+    }
+    if(has('engine')){
+      // Engine: twin exhaust pipes with hot pink tips under the bumper.
+      for(const x of [-0.5,0.5]){
+        const pipe=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,0.12,8),steel);
+        pipe.rotation.x=Math.PI/2; pipe.position.set(x,-0.26,0.03); hood.add(pipe);
+        const tip=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.02,8),pinkMid);
+        tip.rotation.x=Math.PI/2; tip.position.set(x,-0.26,0.09); hood.add(tip);
+      }
+    }
+    if(parts.length>=5){
+      // Polish tier: pink neon underglow strip under the bumper.
+      const pinkGlow=new THREE.MeshStandardMaterial({color:NEON,emissive:NEON,emissiveIntensity:1.1,metalness:0.5,roughness:0.3});
+      this._cockpitGlow.push({mat:pinkGlow,base:1.1});
+      const glow=new THREE.Mesh(new THREE.BoxGeometry(1.9,0.02,0.02),pinkGlow);
+      glow.position.set(0,-0.23,0.03); hood.add(glow);
+    }
     this.cockpit.add(hood); this.hood=hood;
     // Hands: dark gloves with real fingers — two-segment curled fingers with
     // knuckles, a two-segment thumb, pink fingertip caps, a glowing cuff ring
@@ -257,11 +473,44 @@ export class Omni3DEngine {
     this.handL.userData.rest={x:-0.34,y:-0.30,z:-1.2,rx:0.15};
     this.handR.userData.rest={x:0.34,y:-0.30,z:-1.2,rx:0.15};
     this.cockpit.add(this.handL,this.handR);
+    this._cockpitGlow.push({mat:tipMat,base:1.0});
+    // Steering wheel: wood rim + steel spokes/hub + a pink neon accent ring,
+    // in the cart's style, centered low in front of the hood. Shown when the
+    // cart has the `wheels` part (collected in the hub before every night's
+    // rail, so it is there on Night 1). Without wheels there is no wheel and
+    // the left hand keeps its old rest pose.
+    const wheel=new THREE.Group(); wheel.position.set(0,-0.40,-1.12);
+    const wheelRim=new THREE.Mesh(new THREE.TorusGeometry(0.22,0.026,10,28),woodMat(0x4a2f1d));
+    wheel.add(wheelRim);
+    const wheelNeon=new THREE.Mesh(new THREE.TorusGeometry(0.22,0.008,6,28),pinkMid);
+    wheelNeon.position.z=0.028; wheel.add(wheelNeon);
+    const wheelHub=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.05,12),steel);
+    wheelHub.rotation.x=Math.PI/2; wheel.add(wheelHub);
+    const wx1=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.012,0.01),pinkMid);
+    wx1.position.z=0.03; wx1.rotation.z=0.785; wheel.add(wx1);
+    const wx2=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.012,0.01),pinkMid);
+    wx2.position.z=0.03; wx2.rotation.z=-0.785; wheel.add(wx2);
+    for(const a of [Math.PI/2,Math.PI*7/6,Math.PI*11/6]){
+      const spoke=new THREE.Mesh(new THREE.BoxGeometry(0.03,0.19,0.02),steel);
+      spoke.position.set(Math.cos(a)*0.115,Math.sin(a)*0.115,0); spoke.rotation.z=a-Math.PI/2; wheel.add(spoke);
+    }
+    wheel.visible=has('wheels');
+    this.cockpit.add(wheel); this.steeringWheel=wheel;
+    if(has('wheels')){
+      // Left hand grips the wheel rim at 9 o'clock: parented to the wheel so
+      // it turns WITH the wheel. Fingers (+Y in hand space) point toward the
+      // hub, curled around the rim.
+      wheel.add(this.handL);
+      this.handL.position.set(-0.20,0,0.05); this.handL.rotation.set(0.25,0,-1.35);
+    }
+    // Right hand is hidden at rest — it only appears for the throw dart.
+    this.handR.visible=false;
     // Studio lights for the hands (layer 1 only): cool key from above-front
     // for form, faint pink rim from below to tie into the palette.
     this.camera.layers.enable(1);
     const key=new THREE.PointLight(0xdfe6ff,3.0,4,1); key.position.set(0,0.55,-0.5); key.layers.set(1); this.cockpit.add(key);
     const rim=new THREE.PointLight(0xff2e88,1.2,4,1); rim.position.set(0,-0.55,-0.9); rim.layers.set(1); this.cockpit.add(rim);
+    this._cockpitKeyLight=key; this._cockpitRimLight=rim;
     // Hand weapon: the equipped X-shuriken, held in the right hand. It appears
     // when a shot is fired, rides the throw, and leaves (hides) at the release
     // — so the hand visibly throws the X. Built from the same projectile as
@@ -273,23 +522,43 @@ export class Omni3DEngine {
     this._pendingShot=null; // {target, tier, W} — released at the throw peak
     this.throwT=0; this.THROW_DUR=0.16;
   }
-  // Throw animation — right hand winds back, throws forward, then returns.
-  // The X leaves the hand at the throw peak (p=0.65), so the hand visibly
-  // throws it instead of the projectile just appearing at the hand.
+  // Hands + steering + level-start glow ramp.
+  // LEFT hand: grips the steering wheel (parented to it) and turns with the
+  // track — the wheel rotates with locomotion.bank, which eases, so the turn
+  // is slow. No throw sway on the left hand any more.
+  // RIGHT hand: hidden at rest. On a throw it appears and darts straight
+  // FORWARD (-Z, the throw direction) — no wind-back, no upward arc — a quick
+  // ~0.16s punch and return, then hides again. The X leaves the hand at the
+  // release (p=0.65). A new throw mid-dart restarts the dart cleanly (throwT
+  // is reset by fireBallisticWeapon), so rapid auto-fire (~0.26s cadence) works.
+  // GLOW RAMP: cockpit neon emissive + hand studio lights ramp 35% -> 100%
+  // over the first ~3s of the level so the opening is not washed out.
   _updateHands(dt){
     if(this.throwT>0) this.throwT=Math.max(0,this.throwT-dt);
     const p=this.throwT>0?1-this.throwT/this.THROW_DUR:0;
-    let fwd=0, up=0;
-    if(p<0.3){ const s=Math.sin(p/0.3*Math.PI/2); fwd=-0.12*s; up=-0.05*s; } // wind back
-    else if(p<0.65){ const t=(p-0.3)/0.35, s=(1-Math.cos(t*Math.PI))/2; fwd=-0.12+0.50*s; up=-0.05+0.33*s; } // throw forward
-    else { const t=(p-0.65)/0.35, s=Math.cos(t*Math.PI/2); fwd=0.38*s; up=0.28*s; } // return to rest
-    const swing=fwd>=0?fwd/0.38:fwd/0.12; // -1 (full wind-up) .. +1 (release peak)
-    const r=this.handR.userData.rest;
-    this.handR.position.set(r.x,r.y+up,r.z-fwd);
-    this.handR.rotation.x=r.rx-swing*0.55;
-    const l=this.handL.userData.rest, sway=Math.max(0,swing);
-    this.handL.position.set(l.x,l.y+sway*0.07,l.z-sway*0.09);
-    if(this._pendingShot&&p>=0.65) this._releaseShot(this._pendingShot);
+    // Steering: wheel (+ gripping left hand) turns with the track bank.
+    if(this.steeringWheel) this.steeringWheel.rotation.z=-(this.locomotion?this.locomotion.bank:0)*2.2;
+    // Right-hand forward dart.
+    if(p<=0){
+      this.handR.visible=false;
+      if(this.handWeapon) this.handWeapon.visible=false;
+    } else {
+      this.handR.visible=true;
+      if(this.handWeapon) this.handWeapon.visible=p<0.65;
+      let fwd;
+      if(p<0.65){ const t=p/0.65; fwd=0.38*(1-Math.cos(t*Math.PI))/2; } // punch out, straight forward
+      else { const t=(p-0.65)/0.35; fwd=0.38*Math.cos(t*Math.PI/2); } // return
+      const r=this.handR.userData.rest;
+      this.handR.position.set(r.x,r.y,r.z-fwd);
+      this.handR.rotation.x=r.rx;
+      if(this._pendingShot&&p>=0.65) this._releaseShot(this._pendingShot);
+    }
+    // Level-start glow ramp (world/fog/lighting untouched).
+    this._levelGlowT=Math.min(3,(this._levelGlowT||0)+dt);
+    const gk=0.35+0.65*(this._levelGlowT/3);
+    for(const e of this._cockpitGlow||[]) e.mat.emissiveIntensity=e.base*gk;
+    if(this._cockpitKeyLight) this._cockpitKeyLight.intensity=3.0*gk;
+    if(this._cockpitRimLight) this._cockpitRimLight.intensity=1.2*gk;
   }
 
   // Sky backdrop: a gradient sphere + stars so the rail is never a black void.
@@ -673,6 +942,9 @@ export class Omni3DEngine {
     this.enemies.forEach(e=>{ if(e!==except&&e.userData.alive&&e.userData.active&&e.position.distanceTo(pos)<r) this._damageEnemy(e,dmg); });
   }
   _playerHit(dmg,alertText,src){
+    // Cinematic invulnerability: never die during the level intro or the
+    // boss outro (the first enemies wake ~2.3s in, inside the intro window).
+    if((this.intro&&this.intro.active)||this.outro) return;
     if(this.shieldUntil>performance.now()){ this.shieldUntil=0; this._emit('shield',{}); this._emitHud('SHIELD ABSORBED',false); return; }
     dmg*=this.cfg.rules.damageScale; this.health=Math.max(0,this.health-dmg); this.combo=1; this._emit('damage',{amount:dmg,health:this.health});
     if(src){ const now=performance.now()/1000; this.lastHit={pos:src.clone(),t:now}; this.hitFocus={pos:src.clone(),until:now+1.5}; } // camera swings to whatever hit you
@@ -829,7 +1101,9 @@ export class Omni3DEngine {
       hint:h?{dyaw:h.dyaw,dpitch:h.dpitch,dist:h.dist,on:h.on,name:h.name}:null,
       hitDir:(this.lastHit&&performance.now()/1000-this.lastHit.t<1.4)?{...this._dirTo(this.lastHit.pos),age:performance.now()/1000-this.lastHit.t}:null,
       threats:this._threats(), reticle:this.reticle, abilities:this._abilityView(),
-      bossState:loc&&loc.pathProgress>=this.cfg.bossRules.stallAt&&this.boss.userData.alive?{name:this.cfg.bossName,hp:Math.max(0,this.boss.userData.health),maxHp:this.boss.userData.maxHealth}:null
+      bossState:loc&&loc.pathProgress>=this.cfg.bossRules.stallAt&&this.boss.userData.alive?{name:this.cfg.bossName,hp:Math.max(0,this.boss.userData.health),maxHp:this.boss.userData.maxHealth}:null,
+      introFade:this.intro&&this.intro.active?Math.max(0,1-this.intro.t/1.5):0,
+      outroFade:this.outro?this.outro.fade||0:0
     });
     if(this.cb.onStateUpdate) this.cb.onStateUpdate(state); this._emit('state',state);
   }
@@ -868,6 +1142,8 @@ export class Omni3DEngine {
       this._autoFire(dt);
       speedMult*=(0.85+0.15*Math.sin(this.clock.elapsedTime*0.45))*this.speedScale; // slow creeping surge
       loc.update(dt,this.recoilPos,speedMult);
+      this._updateCinematic(dt); // intro / boss-outro chase cam (overrides the camera when active)
+      if(this.finished) return; // outro fade can finish the level mid-tick
       if(this._velInit) this.playerVel.lerp(loc.position.clone().sub(this._prevPos).divideScalar(Math.max(dt,0.001)),0.2); this._prevPos.copy(loc.position); this._velInit=true;
       this.playerLight.position.copy(cam.position);
       // Shadow frustum follows the camera so the 1024 map stays sharp nearby.
@@ -878,12 +1154,15 @@ export class Omni3DEngine {
       this.audio.updateListener(cam);
       if(this.cb.onReticle){ const sc=this._scheme(), r=sc.reticle(this); this.cb.onReticle(r.x,r.y,this.locked,sc.id); }
       this._updateHands(dt); // P7: throw animation
-      this.cockpit.position.copy(cam.position); this.cockpit.quaternion.copy(cam.quaternion); this.cockpit.translateZ(this.recoilPos.z);
+      // Third-person (intro/outro): the cockpit stays hidden and the camera
+      // is the chase cam; otherwise the cockpit rides on the camera.
+      this.cockpit.visible=!this._thirdPerson;
+      if(!this._thirdPerson){ this.cockpit.position.copy(cam.position); this.cockpit.quaternion.copy(cam.quaternion); this.cockpit.translateZ(this.recoilPos.z); }
       this.empCharge=Math.min(100,this.empCharge+dt*this.cfg.rules.empRegen);
       const RL=this.cfg.rules; this.comboTimer+=dt; if(this.comboTimer>RL.comboDecay&&this.combo>1){ this.combo--; this.comboTimer=RL.comboDecay/2; }
       if(RL.regen>0) this.health=Math.min(this.maxHealth,this.health+RL.regen*dt);
 
-      if(loc.pathProgress>=this.cfg.rules.finishAt){
+      if(!this.outro&&loc.pathProgress>=this.cfg.rules.finishAt){ // outro owns the finish while it runs
         this._finish(true);
         return;
       }

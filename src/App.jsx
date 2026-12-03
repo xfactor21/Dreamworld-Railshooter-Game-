@@ -148,7 +148,7 @@ import { DREAMWORLD, NIGHTS, PROLOGUE, ENDING, SPEAKERS } from './engine/presets
 
 const WORLDS = DREAMWORLD.worlds;
 const MODES = ['RAIL_SPLINE', 'FREE_ROAM_FPS', 'SIX_DOF_FLIGHT'];
-const INIT_HUD = { score: 0, combo: 1, health: 100, maxHealth: 100, empCharge: 100, kills: 0, shotsFired: 0, shotsHit: 0, fps: 60, mode: 'RAIL_SPLINE', progressPct: 0, combatAlert: null, damageFlash: false, bossState: null, hitDir: null, threats: [], hint: null };
+const INIT_HUD = { score: 0, combo: 1, health: 100, maxHealth: 100, empCharge: 100, kills: 0, shotsFired: 0, shotsHit: 0, fps: 60, mode: 'RAIL_SPLINE', progressPct: 0, combatAlert: null, damageFlash: false, bossState: null, hitDir: null, threats: [], hint: null, introFade: 1, outroFade: 0 };
 const HUB_PROMPT = 'USE JOYSTICK OR TAP ANY MIRROR TO WALK UP & BE SUCKED IN';
 
 // Bigger, ref-driven joystick: the knob moves by direct DOM style (no React
@@ -628,6 +628,12 @@ export default function App() {
       {screen === 'splash' && <SplashScreen onDone={() => setScreen('landing')} />}
       {(screen === 'hallway' || screen === 'gameplay' || screen === 'quest') && <div ref={mountRef} className="absolute inset-0 z-0 touch-none" />}
       {screen === 'gameplay' && hud.damageFlash && <div className="absolute inset-0 z-20 pointer-events-none bg-red-600/35 border-4 border-[#ff0055]" />}
+      {/* Level-intro fade-in from black (engine introFade, 1 -> 0 over ~1.5s).
+          z-20 so the dialogue banner (z-30) stays readable through the fade. */}
+      {screen === 'gameplay' && hud.introFade > 0 && <div className="absolute inset-0 z-20 pointer-events-none bg-black" style={{ opacity: hud.introFade, transition: 'opacity 0.12s linear' }} />}
+      {/* Boss-outro fade to black (engine outroFade, 0 -> 1 over ~1s). z-40 so
+          it covers the dialogue banner too, then the results screen appears. */}
+      {screen === 'gameplay' && hud.outroFade > 0 && <div className="absolute inset-0 z-40 pointer-events-none bg-black" style={{ opacity: hud.outroFade, transition: 'opacity 0.12s linear' }} />}
       {line && (screen === 'gameplay' || screen === 'results' || screen === 'quest') && (
         <div className="absolute left-0 right-0 z-30 px-5 pointer-events-none" style={line.speaker === 'chris' ? { top: screen === 'results' ? 16 : 108 } : { bottom: screen === 'gameplay' ? 150 : screen === 'quest' ? 130 : 90 }}>
           <div className="max-w-lg mx-auto text-center px-4 py-3 rounded-xl bg-black/60 border" style={{ borderColor: `${line.color || '#9ca3af'}55` }}><span className="text-[13px] font-black tracking-widest uppercase mr-2" style={{ color: line.color || '#9ca3af' }}>{line.name}</span><span className="text-lg italic text-gray-100">{line.text}</span></div>

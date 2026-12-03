@@ -48,6 +48,40 @@ function makeCodeRainTexture() {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
+/** Canvas texture for the hanging "Dream Central" tavern sign: dark wood
+ * planks, a brass border, a small pink X, and warm cream lettering. Drawn
+ * once and used as both map and emissiveMap so the sign glows warmly and
+ * stays legible in the dark hub. */
+function makeDreamCentralSignTexture() {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const x = cv.getContext('2d');
+  x.fillStyle = '#3a2412'; x.fillRect(0, 0, 512, 256);
+  for (let p = 0; p < 3; p++) {
+    x.fillStyle = p % 2 ? '#33200f' : '#402615'; x.fillRect(0, p * 86, 512, 86);
+    x.strokeStyle = '#1a0d05'; x.lineWidth = 4;
+    x.beginPath(); x.moveTo(0, p * 86); x.lineTo(512, p * 86); x.stroke();
+    x.strokeStyle = '#241608'; x.lineWidth = 1; x.globalAlpha = 0.5;
+    for (let i = 0; i < 8; i++) { const gy = p * 86 + 10 + Math.random() * 66; x.beginPath(); x.moveTo(0, gy); x.quadraticCurveTo(256, gy + (Math.random() - 0.5) * 10, 512, gy); x.stroke(); }
+    x.globalAlpha = 1;
+  }
+  x.strokeStyle = '#c9973f'; x.lineWidth = 8; x.strokeRect(10, 10, 492, 236);
+  x.strokeStyle = '#6b4a10'; x.lineWidth = 2; x.strokeRect(24, 24, 464, 208);
+  // Small pink X above the name — the Dreamworld mark, kept tiny on the sign.
+  x.strokeStyle = '#ff007f'; x.lineWidth = 9; x.lineCap = 'round';
+  x.shadowColor = '#ff007f'; x.shadowBlur = 12;
+  x.beginPath(); x.moveTo(238, 40); x.lineTo(274, 70); x.moveTo(274, 40); x.lineTo(238, 70); x.stroke();
+  x.shadowBlur = 0;
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#ffe9bb'; x.shadowColor = 'rgba(255,170,80,0.8)'; x.shadowBlur = 10;
+  x.font = 'bold 60px Georgia, "Times New Roman", serif';
+  x.fillText('Dream Central', 256, 138);
+  x.shadowBlur = 0; x.fillStyle = '#ffcf8a';
+  x.font = 'italic 26px Georgia, serif';
+  x.fillText('Rest awhile, dreamer', 256, 198);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 /** Soft additive glow halo so a small item reads as lit without a real light. */
 const halo = (r, color, opacity = 0.14) => new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
 const ITEMS = {
@@ -75,17 +109,67 @@ const ITEMS = {
   summit: (P, Q) => { const g = new THREE.Group(); const stone = new THREE.MeshStandardMaterial({ color: 0x1a1426, roughness: 0.9, metalness: 0.05 }); g.add(M(new THREE.BoxGeometry(0.32, 3.4, 0.32), stone, [-1.15, 1.7, 0]), M(new THREE.BoxGeometry(0.32, 3.4, 0.32), stone, [1.15, 1.7, 0]), M(new THREE.BoxGeometry(2.62, 0.32, 0.32), stone, [0, 3.4, 0])); const hex = '#' + P.toString(16).padStart(6, '0'); const runeTex = TextureFactory.createRune(hex); const rune = new THREE.MeshStandardMaterial({ map: runeTex, emissive: P, emissiveMap: runeTex, emissiveIntensity: 1.4, roughness: 0.6, side: THREE.DoubleSide }); g.add(M(new THREE.PlaneGeometry(1.7, 1.7), rune, [0, 1.7, 0])); g.add(M(new THREE.BoxGeometry(0.06, 3.0, 0.06), mat(P, 1.2), [-0.98, 1.7, 0.05]), M(new THREE.BoxGeometry(0.06, 3.0, 0.06), mat(P, 1.2), [0.98, 1.7, 0.05])); g.add(M(new THREE.BoxGeometry(2.9, 0.18, 1.0), stone, [0, 0.09, 0])); const f1 = M(new THREE.OctahedronGeometry(0.22), mat(P, 1.3), [-1.6, 1.2, 0.3]); const f2 = M(new THREE.OctahedronGeometry(0.22), mat(Q, 1.3), [1.6, 1.2, 0.3]); g.add(f1, f2, halo(1.6, P, 0.08)); return g; },
 };
 const npcDefault = (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.ConeGeometry(0.9, 2.6, 10), new THREE.MeshStandardMaterial({ color: 0x1a0a28, roughness: 0.6 }), [0, 1.3, 0]), M(new THREE.SphereGeometry(0.45, 12, 10), mat(Q, 0.6), [0, 2.9, 0]), M(new THREE.SphereGeometry(0.1, 8, 6), mat(0xffffff, 1.5), [-0.16, 2.95, 0.38]), M(new THREE.SphereGeometry(0.1, 8, 6), mat(0xffffff, 1.5), [0.16, 2.95, 0.38])); return g; };
-/** The Doorknob, replaced by a DOOR: a weathered wooden door standing alone among the roots,
- * brass knob + glowing keyhole on the +Z face (talk lookAt turns +Z to the player). */
+/** The Doorknob, replaced by a DOOR — and now a CHARACTER, not a prop: a
+ * weathered wooden door standing alone among the roots, with a face in the
+ * wood. Two glowing brass-ringed eyes watch you (they blink in the tick via
+ * userData.eyes), a brass knocker ring for a nose, a brass smile under it,
+ * iron bands + plank seams + rivets, a glowing pink keyhole, a rune on the
+ * lintel, a warm welcoming glow, and a little plank awning + root coils +
+ * mushrooms framing him. He still faces +Z toward the player (talk lookAt). */
 const doorNPC = (P, Q) => {
   const g = new THREE.Group();
   const woodTex = TextureFactory.createWood();
   const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.9, metalness: 0.05 });
   const frame = new THREE.MeshStandardMaterial({ color: 0x241608, roughness: 0.85, metalness: 0.1 });
+  const darkIron = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.5, metalness: 0.85 });
+  const warmEye = mat(0xffaa33, 1.8); // amber, warm against the pink/cyan hub
+  // Frame posts + lintel, with a round stone-and-timber arch above.
   g.add(M(new THREE.BoxGeometry(0.24, 3.6, 0.24), frame, [-1.05, 1.8, 0]), M(new THREE.BoxGeometry(0.24, 3.6, 0.24), frame, [1.05, 1.8, 0]), M(new THREE.BoxGeometry(2.34, 0.24, 0.24), frame, [0, 3.6, 0]));
+  g.add(M(new THREE.TorusGeometry(1.3, 0.13, 8, 24, Math.PI), frame, [0, 3.7, 0]));
+  g.add(M(new THREE.SphereGeometry(0.16, 10, 8), mat(P, 1.3), [0, 5.05, 0])); // keystone glow
+  // Little plank awning over the lintel, pink edge trim underneath.
+  const awn = M(new THREE.BoxGeometry(2.9, 0.09, 1.0), new THREE.MeshStandardMaterial({ color: 0x2e1a0c, roughness: 0.9, metalness: 0.05 }), [0, 3.98, 0.42], [-0.38, 0, 0]); g.add(awn);
+  g.add(M(new THREE.BoxGeometry(2.9, 0.05, 0.05), mat(P, 1.1), [0, 3.82, 0.88], [-0.38, 0, 0]));
+  // The door slab, with vertical plank seams and two iron bands + rivets.
   g.add(M(new THREE.BoxGeometry(1.9, 3.4, 0.14), wood, [0, 1.7, 0]));
+  for (const sx of [-0.76, -0.38, 0, 0.38, 0.76]) g.add(M(new THREE.BoxGeometry(0.035, 3.3, 0.02), darkIron, [sx, 1.7, 0.08]));
+  for (const by of [0.72, 2.98]) {
+    g.add(M(new THREE.BoxGeometry(1.9, 0.16, 0.04), darkIron, [0, by, 0.09]));
+    for (const rx of [-0.82, 0.82]) g.add(M(new THREE.SphereGeometry(0.05, 8, 6), brass(), [rx, by, 0.11]));
+  }
+  // The face: glowing amber eyes in brass rings (blink via userData.eyes),
+  // a brass knocker ring for a nose, and a brass smile for a mouth.
+  const eyes = [];
+  for (const ex of [-0.42, 0.42]) {
+    const eye = new THREE.Group(); eye.position.set(ex, 2.62, 0.1);
+    eye.add(M(new THREE.TorusGeometry(0.17, 0.045, 8, 20), brass()));
+    eye.add(M(new THREE.SphereGeometry(0.1, 12, 10), warmEye, [0, 0, 0.03]));
+    eye.add(M(new THREE.SphereGeometry(0.035, 8, 6), mat(0xffffff, 2.0), [0.04, 0.04, 0.1]));
+    g.add(eye); eyes.push(eye);
+  }
+  g.userData.eyes = eyes;
+  g.add(M(new THREE.TorusGeometry(0.19, 0.05, 8, 20), brass(), [0, 2.18, 0.1])); // knocker nose
+  g.add(M(new THREE.SphereGeometry(0.06, 8, 6), brass(), [0, 2.0, 0.12]));
+  g.add(M(new THREE.TorusGeometry(0.26, 0.035, 6, 18, Math.PI), brass(), [0, 1.98, 0.1], [0, 0, Math.PI])); // smile
+  // Brass knob + a proper glowing keyhole: brass escutcheon, pink keyhole
+  // (circle + slot) that reads as his little glowing heart.
   g.add(M(new THREE.SphereGeometry(0.22, 14, 12), brass(), [0.62, 1.7, 0.14]), M(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 16), brass(), [0.62, 1.7, 0.09], [Math.PI / 2, 0, 0]));
-  g.add(M(new THREE.CylinderGeometry(0.07, 0.07, 0.06, 10), mat(P, 1.6), [0.62, 1.28, 0.1], [Math.PI / 2, 0, 0]));
+  g.add(M(new THREE.CylinderGeometry(0.12, 0.12, 0.04, 14), brass(), [0.62, 1.28, 0.09], [Math.PI / 2, 0, 0]));
+  g.add(M(new THREE.SphereGeometry(0.055, 10, 8), mat(P, 1.8), [0.62, 1.3, 0.11]), M(new THREE.BoxGeometry(0.045, 0.1, 0.02), mat(P, 1.8), [0.62, 1.2, 0.11]));
+  // Glowing rune on the lintel + warm welcoming glow spilling from the door.
+  const runeTex = TextureFactory.createRune('#' + P.toString(16).padStart(6, '0'));
+  const rune = new THREE.MeshStandardMaterial({ map: runeTex, emissive: P, emissiveMap: runeTex, emissiveIntensity: 1.3, roughness: 0.6, side: THREE.DoubleSide });
+  g.add(M(new THREE.PlaneGeometry(1.5, 0.22), rune, [0, 3.6, 0.13]));
+  g.add(halo(1.9, 0xffaa55, 0.1));
+  const warm = new THREE.PointLight(0xffaa55, 5, 9, 2); warm.position.set(0, 2, 1.3); g.add(warm);
+  // Roots framing him: two curled root coils at the base + pink mushrooms.
+  for (const s of [-1, 1]) {
+    g.add(M(new THREE.TorusGeometry(0.5, 0.09, 6, 14, Math.PI * 1.25), frame, [s * 1.35, 0.28, 0.25], [0, 0, s > 0 ? -0.5 : Math.PI + 0.5]));
+    g.add(M(new THREE.SphereGeometry(0.09, 8, 6), mat(P, 1.2), [s * 1.05, 0.62, 0.3]));
+    const mush = new THREE.Group(); mush.position.set(s * 1.55, 0, 0.55);
+    mush.add(M(new THREE.CylinderGeometry(0.07, 0.1, 0.35, 6), mat(0xffffff, 0.3), [0, 0.17, 0]), M(new THREE.ConeGeometry(0.22, 0.2, 10), mat(P, 0.8), [0, 0.42, 0]));
+    g.add(mush);
+  }
   const step = M(new THREE.BoxGeometry(2.6, 0.24, 0.9), new THREE.MeshStandardMaterial({ color: 0x1a0f22, roughness: 0.9 }), [0, 0.12, 0.3]); g.add(step);
   return g;
 };
@@ -102,7 +186,8 @@ const pendulumNPC = (P, Q) => {
 };
 
 /**
- * Walkable third-person quest area ("the non-rail part"). Data-driven:
+ * Walkable third-person quest area ("the non-rail part") — Dream Central,
+ * the safe-haven / tavern hub where Ego builds the cart. Data-driven:
  *   new QuestScene(container, { name, primaryHex, secondaryHex, fogColor, area:{radius,style:'burrow'|'clockwork'|'void'|'monolith'}, seed,
  *     objectives:[{id,type:'collect'|'talk'|'activate'|'reach',label,count?,requires?,item?:{shape|build},npc?:{name,build},at?:[[x,z]]}],
  *     cartParts:[...], avatar?:{build,clips}, story?:StoryScript, settings }, { onState, onDialogue, onComplete })
@@ -137,6 +222,10 @@ export class QuestScene {
     this.fx = new PostFX(this.renderer, this.scene, this.camera, { shadowLight: sun, managePixelRatio: true });
     this.pos = new THREE.Vector3(0, 0, c.area.radius * 0.55); this.yaw = this.targetYaw = 0; this.move = { x: 0, y: 0 }; this.keys = {}; this.walkTarget = null; this.lastState = 0; this.lastLocked = 0; this.shakeT = 0;
     this._buildArea(); this._buildProps(); this._buildAvatar(); this._bind(); this._loop();
+    // Doorknob close-up wiring (see _doorCloseUp): a Doorknob line zooms the
+    // camera in on him for the whole line; dialogueEnd releases it early.
+    this.on('dialogue', (line) => this._doorCloseUp(line));
+    this.on('dialogueEnd', (d) => { if (d && d.id === this._doorZoomId) { this.focusUntil = 0; this.focusCamPos = null; this._doorZoomId = null; } });
     if (c.story) this.use(new Narrator(c.story));
   }
   // ---- emitter / narrator-compatible surface
@@ -146,7 +235,43 @@ export class QuestScene {
   use(p) { if (typeof p === 'function') { p(this); return this; } this.plugins.push(p); if (p.install) p.install(this); return this; }
   pause() { this.paused = true; } resume() { this.paused = false; } setTimeScale(s) { this.timeScale = Math.max(0, s); } _emitHud() {}
   shake(p = 0.5) { this.shakeT = p; }
-  focus(target, seconds = 3) { const o = target === 'cart' ? this.cart : target && target.isObject3D ? target : null, pos = o ? o.position.clone() : Array.isArray(target) ? new THREE.Vector3(...target) : null; if (pos) { this.focusPos = pos; this.focusUntil = performance.now() / 1000 + seconds; } }
+  focus(target, seconds = 3, opts = {}) {
+    const o = target === 'cart' ? this.cart : target && target.isObject3D ? target : null, pos = o ? o.position.clone() : Array.isArray(target) ? new THREE.Vector3(...target) : null;
+    if (pos) {
+      this.focusPos = pos; this.focusUntil = performance.now() / 1000 + seconds;
+      // Optional close-up: while the focus is active the camera eases toward
+      // an explicit position (opts.camPos) or toward a point `dist` from the
+      // target at `height` (opts.dist / opts.height, measured from the camera's
+      // current side so it never swings behind the target). Without opts the
+      // camera keeps following the player and only the lookAt changes — so the
+      // existing focus('cart', 3) on questComplete is untouched.
+      if (opts.camPos) this.focusCamPos = Array.isArray(opts.camPos) ? new THREE.Vector3(...opts.camPos) : opts.camPos.clone();
+      else if (opts.dist != null) { const d = new THREE.Vector3().subVectors(this.camera.position, pos); d.y = 0; if (d.lengthSq() < 1e-4) d.set(0, 0, 1); d.normalize(); this.focusCamPos = pos.clone().addScaledVector(d, opts.dist); this.focusCamPos.y = opts.height ?? 2.5; }
+      else this.focusCamPos = null;
+    }
+  }
+  /** Doorknob close-up: when a Doorknob line starts, ease the camera in to
+   * ~4u from the door (player's side, ~2.5u high) and fix the lookAt on his
+   * face for the whole line, then ease back to the follow camera when the
+   * dialogue ends. First beat only (single-beat lines: clip === id;
+   * multi-beat: clip === id + '-1'); the duration comes from the story
+   * script so the close-up spans every beat, Ego's included. */
+  _doorCloseUp(line) {
+    if (!line || line.speaker !== 'doorknob') return;
+    if (!(line.clip === line.id || line.clip === line.id + '-1')) return;
+    const prop = (this.props || []).find((p) => p.o && p.o.id === 'doorknob');
+    if (!prop) return;
+    const script = ((this.cfg.story && this.cfg.story.lines) || []).find((l) => l.id === line.id);
+    let dur = line.hold ?? 5;
+    if (script) { const beats = script.beats || [{ hold: script.hold }]; dur = beats.reduce((s, b) => s + (b.hold ?? 4), 0) + 0.25 * (beats.length - 1) + 0.3; }
+    const door = prop.obj.position;
+    const dir = new THREE.Vector3(this.pos.x - door.x, 0, this.pos.z - door.z);
+    if (dir.lengthSq() < 1e-4) dir.set(0, 0, 1); dir.normalize();
+    const camPos = door.clone().addScaledVector(dir, 4.2); camPos.y = 2.5;
+    this._doorZoomId = line.id;
+    this.focus(prop.obj, dur, { camPos });
+    this.focusPos.y = 2.1; // look at his face, not the step
+  }
   setMoveInput(x, y) { this.move.x = x; this.move.y = y; }
   setCartParts(parts) { this.cfg.cartParts = parts; this._rebuildCart(); }
   // ---- world
@@ -233,6 +358,10 @@ export class QuestScene {
     arc(garden.x, garden.z, 5, garden.a, zk.garden, 0.9, 1.6); // card gallery: floating cards in an arc
     cluster(hollow.x, hollow.z, zk.hollow, 3.5, 0.8, 1.8); // crystal hollow
     place(makeProp(gateKind, 1.8), -4.5, 6.5); place(makeProp(gateKind, 1.8), 4.5, 6.5); // gate pillars
+    // Dream Central dressing: the hub is a safe haven / tavern, not a transit
+    // hall — warm lamps, a hearth, benches, and the hanging sign (see
+    // _buildTavernDressing). Same zones, same layout, same quest flow.
+    this._buildTavernDressing({ grove, court, garden, hollow, R });
     [0, 30, 150, 180, 210, 270, 300, 330].forEach((deg, i) => { const a = (deg * Math.PI) / 180; place(makeProp(zk.accent[i % zk.accent.length], 0.9 + this.rand() * 0.9), Math.cos(a) * (R - 2.5), Math.sin(a) * (R - 2.5)); }); // sparse outer accents, clear of the spawn sector
     [0, 180, 270].forEach((deg, i) => { const a = (deg * Math.PI) / 180; place(makeProp(zk.mid[i % zk.mid.length], 0.9 + this.rand() * 0.7), Math.cos(a) * R * 0.35, Math.sin(a) * R * 0.35); }); // mid-ring singles between the paths
     // ---- Code rain: strings of falling code far beyond the walls, seen through
@@ -253,6 +382,110 @@ export class QuestScene {
     this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ color: c.secondaryColor, size: 0.12, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.scene.add(this.dust);
     this.cart = new THREE.Group(); this.cart.position.set(0, 0, 0); this.scene.add(this.cart); this._rebuildCart();
+  }
+  /** Dream Central as a safe haven / tavern. ADDED dressing only — the zones,
+   * layout, quest flow, Doorknob and cart platform are untouched. Warmth is
+   * an added amber layer over the existing pink/cyan palette, never a
+   * replacement: a hearth on the plaza's west edge, warm lamp posts beside
+   * each lit path, a bench with a lantern in every zone, and the hanging
+   * "Dream Central" sign over the spawn path. Nothing here sits in the
+   * spawn sight corridor (|x| < 4, 0 < z < spawnZ) or on a quest objective:
+   * the arch posts stand at |x| = 4.8, the sign hangs high (bottom 2.95u,
+   * above the ~2.5u avatar, walkable under), and the hearth/benches/lamps
+   * are all ≥ 6u from spawn. */
+  _buildTavernDressing({ grove, court, garden, hollow, R }) {
+    const c = this.cfg, P = c.primaryColor, Q = c.secondaryColor;
+    const woodTex = TextureFactory.createWood();
+    const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.9, metalness: 0.05 });
+    const stone = new THREE.MeshStandardMaterial({ color: 0x2a2233, roughness: 0.9, metalness: 0.05 });
+    const darkIron = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.5, metalness: 0.85 });
+    const warmGlass = (i = 1.6) => mat(0xffe08a, i);
+    // Warm ground-glow disc: a light pool that reads as warmth without a light.
+    const warmPool = (x, z, r, o = 0.12) => {
+      const d = new THREE.Mesh(new THREE.CircleGeometry(r, 28), new THREE.MeshBasicMaterial({ color: 0xffaa55, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false }));
+      d.rotation.x = -Math.PI / 2; d.position.set(x, 0.04, z); this.scene.add(d);
+    };
+    // ---- Hanging "Dream Central" sign over the spawn path (z = 9.5, between
+    // the gate pillars at 6.5 and spawn at ~14.3). Two wooden posts flank the
+    // path at |x| = 4.8 (outside the sight corridor), a crossbeam, chains,
+    // and a double-faced board so it reads from the plaza side too. A warm
+    // point light in front of the board lights the lettering for the spawn
+    // camera, which faces +Z (south) toward it.
+    const signTex = makeDreamCentralSignTexture();
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.5, roughness: 0.8, metalness: 0.05 });
+    const arch = new THREE.Group(); arch.position.set(0, 0, 9.5);
+    arch.add(M(new THREE.BoxGeometry(0.28, 4.8, 0.28), wood, [-4.8, 2.4, 0]), M(new THREE.BoxGeometry(0.28, 4.8, 0.28), wood, [4.8, 2.4, 0]));
+    arch.add(M(new THREE.SphereGeometry(0.2, 10, 8), brass(), [-4.8, 4.9, 0]), M(new THREE.SphereGeometry(0.2, 10, 8), brass(), [4.8, 4.9, 0]));
+    arch.add(M(new THREE.BoxGeometry(10.2, 0.3, 0.3), wood, [0, 4.55, 0]));
+    arch.add(M(new THREE.BoxGeometry(10.2, 0.06, 0.32), mat(P, 0.9), [0, 4.38, 0])); // pink trim under the beam
+    for (const cx of [-0.95, 0.95]) arch.add(M(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 6), darkIron, [cx, 4.32, 0]));
+    arch.add(M(new THREE.BoxGeometry(2.7, 1.35, 0.09), wood, [0, 3.62, 0]));
+    arch.add(M(new THREE.PlaneGeometry(2.55, 1.2), signMat, [0, 3.62, 0.05]));
+    const signBack = M(new THREE.PlaneGeometry(2.55, 1.2), signMat, [0, 3.62, -0.05], [0, Math.PI, 0]); arch.add(signBack);
+    // Little lanterns on the arch posts + a warm light washing the sign face.
+    for (const s of [-1, 1]) {
+      arch.add(M(new THREE.SphereGeometry(0.2, 12, 10), warmGlass(1.8), [s * 4.8, 5.15, 0]));
+      arch.add(halo(0.7, 0xffe08a, 0.16));
+      arch.children[arch.children.length - 1].position.set(s * 4.8, 5.15, 0);
+    }
+    const signLight = new THREE.PointLight(0xffc06a, 7, 11, 2); signLight.position.set(0, 3.4, 10.8); this.scene.add(signLight);
+    arch.traverse((m) => { if (m.isMesh && m.material && !m.material.transparent) m.castShadow = true; });
+    this.scene.add(arch);
+    // ---- Hearth on the plaza's west edge (-4.8, 2.2; r 5.28, just inside
+    // the plaza rim, off the spawn path and clear of the cart objective at
+    // [6, 0]). Stone firebox, glowing ember core, flame cones, crossed logs,
+    // a real warm light (flickered in the tick) and a warm pool on the floor.
+    const hearth = new THREE.Group(); hearth.position.set(-4.8, 0, 2.2);
+    hearth.rotation.y = Math.atan2(4.8, -2.2); // opening faces the plaza centre
+    hearth.add(M(new THREE.BoxGeometry(2.0, 0.5, 1.0), stone, [0, 0.25, 0]));
+    hearth.add(M(new THREE.BoxGeometry(0.3, 1.7, 0.9), stone, [-0.85, 1.1, 0]), M(new THREE.BoxGeometry(0.3, 1.7, 0.9), stone, [0.85, 1.1, 0]));
+    hearth.add(M(new THREE.BoxGeometry(2.0, 0.3, 0.95), stone, [0, 2.05, 0]));
+    hearth.add(M(new THREE.BoxGeometry(1.4, 1.5, 0.1), new THREE.MeshStandardMaterial({ color: 0x120806, roughness: 1 }), [0, 1.15, -0.35]));
+    hearth.add(M(new THREE.BoxGeometry(0.95, 0.7, 0.16), mat(0xff7722, 2.0), [0, 0.95, -0.28])); // ember core
+    const flames = [];
+    for (const [fx, fc, fs] of [[-0.22, 0xffcc44, 1], [0.22, 0xff8833, 0.8]]) {
+      const f = M(new THREE.ConeGeometry(0.2 * fs, 0.65 * fs, 8), mat(fc, 2.2), [fx, 1.25, -0.2]); hearth.add(f); flames.push(f);
+    }
+    hearth.add(M(new THREE.CylinderGeometry(0.07, 0.07, 1.1, 6), wood, [-0.3, 0.85, -0.2], [0, 0, 0.5]), M(new THREE.CylinderGeometry(0.07, 0.07, 1.1, 6), wood, [0.3, 0.85, -0.2], [0, 0, -0.5]));
+    hearth.add(halo(1.6, 0xff7733, 0.12));
+    const hearthLight = new THREE.PointLight(0xff7733, 9, 13, 2); hearthLight.position.set(0, 1.3, 0.9); hearth.add(hearthLight);
+    this._hearthLight = hearthLight; this._hearthFlames = flames;
+    hearth.traverse((m) => { if (m.isMesh && m.material && !m.material.transparent) m.castShadow = true; });
+    this.scene.add(hearth);
+    warmPool(-4.8, 2.2, 2.4, 0.13);
+    // ---- Warm lamp posts beside each lit path (midway out, 1.9u off the
+    // strip so they never stand in the walkway): post, brass cap, warm glass
+    // globe + halo. Emissive, no extra real lights — the hearth and sign
+    // lights carry the real warmth.
+    for (const z of [grove, court, garden, hollow]) {
+      const a = z.a, mx = Math.cos(a) * 10.5, mz = Math.sin(a) * 10.5;
+      const px = -Math.sin(a) * 1.9, pz = Math.cos(a) * 1.9;
+      const lamp = new THREE.Group(); lamp.position.set(mx + px, 0, mz + pz);
+      lamp.add(M(new THREE.CylinderGeometry(0.07, 0.1, 2.4, 8), darkIron, [0, 1.2, 0]));
+      lamp.add(M(new THREE.ConeGeometry(0.3, 0.25, 8), brass(), [0, 2.5, 0]));
+      lamp.add(M(new THREE.SphereGeometry(0.24, 12, 10), warmGlass(1.6), [0, 2.32, 0]));
+      lamp.add(halo(0.8, 0xffe08a, 0.16));
+      lamp.add(M(new THREE.CylinderGeometry(0.3, 0.38, 0.16, 10), darkIron, [0, 0.08, 0]));
+      this.scene.add(lamp);
+    }
+    // ---- A bench with a lantern in every zone — somewhere to sit, not just
+    // scenery. Set back from the zone centre toward the plaza and 2.2u off
+    // the path line, facing the plaza, with a warm pool under it.
+    const benchAt = (z) => {
+      const a = z.a, bx = Math.cos(a) * 11 + -Math.sin(a) * 2.2, bz = Math.sin(a) * 11 + Math.cos(a) * 2.2;
+      const b = new THREE.Group(); b.position.set(bx, 0, bz); b.rotation.y = Math.atan2(-bx, -bz);
+      b.add(M(new THREE.BoxGeometry(1.9, 0.14, 0.55), wood, [0, 0.55, 0]));
+      b.add(M(new THREE.BoxGeometry(0.14, 0.55, 0.5), wood, [-0.75, 0.28, 0]), M(new THREE.BoxGeometry(0.14, 0.55, 0.5), wood, [0.75, 0.28, 0]));
+      b.add(M(new THREE.BoxGeometry(1.9, 0.75, 0.1), wood, [0, 1.0, -0.28], [-0.12, 0, 0]));
+      b.add(M(new THREE.CylinderGeometry(0.05, 0.07, 0.45, 6), darkIron, [1.05, 0.85, 0]));
+      b.add(M(new THREE.SphereGeometry(0.15, 10, 8), warmGlass(1.8), [1.05, 1.15, 0]));
+      b.add(halo(0.5, 0xffe08a, 0.15));
+      b.children[b.children.length - 1].position.set(1.05, 1.15, 0);
+      b.traverse((m) => { if (m.isMesh && m.material && !m.material.transparent) m.castShadow = true; });
+      this.scene.add(b);
+      warmPool(bx, bz, 1.3, 0.1);
+    };
+    benchAt(grove); benchAt(court); benchAt(garden); benchAt(hollow);
   }
   _rebuildCart() {
     this.cart.clear(); const c = this.cfg;
@@ -379,13 +612,32 @@ export class QuestScene {
         const yawRate = (this.yaw - (this._prevYaw ?? this.yaw)) / Math.max(dt, 1e-3); this._prevYaw = this.yaw;
         this.avatarRig.update(dt, { time: el, moving, speed: moving ? 1 : 0, turnRate: THREE.MathUtils.clamp(yawRate, -2, 2) });
       } else if (this.mixer) { this.mixer.update(dt); const want = moving && this.acts.walk ? 'walk' : 'idle'; if (want !== this.cur) { this.acts[this.cur].fadeOut(0.2); this.acts[want].reset().fadeIn(0.2).play(); this.cur = want; } } else this.avatar.position.y = moving ? Math.abs(Math.sin(el * 11)) * 0.12 : 0;
-      this.props.forEach((p) => { if (p.taken) return; p.obj.rotation.y += dt * 1.2; if (p.o.type === 'collect') p.obj.position.y = p.baseY + Math.sin(el * 2 + p.ph) * 0.25; if (p.o.type === 'talk') p.obj.lookAt(this.pos.x, p.obj.position.y, this.pos.z); if (p.obj.userData.bob) p.obj.userData.bob.rotation.z = Math.sin(el * 1.4 + p.ph) * 0.45; if (p.ring) { p.ring.scale.setScalar(1 + Math.sin(el * 2 + p.ph) * 0.12); p.ring.material.opacity = 0.35 + Math.sin(el * 2 + p.ph) * 0.15; } if (Math.hypot(p.obj.position.x - this.pos.x, p.obj.position.z - this.pos.z) < p.r) this._trigger(p); });
+      this.props.forEach((p) => {
+        // Talk props keep facing the player (and the Doorknob keeps blinking)
+        // even after the talk triggers, so he stays facing Ego through the
+        // whole close-up dialogue instead of freezing mid-turn.
+        if (p.o.type === 'talk') p.obj.lookAt(this.pos.x, p.obj.position.y, this.pos.z);
+        if (p.obj.userData.eyes) { const bt = (el + p.ph) % 3.7; const es = bt < 0.14 ? 0.12 : 1; p.obj.userData.eyes.forEach((e) => { e.scale.y = es; }); }
+        if (p.taken) return;
+        if (p.o.type !== 'talk') p.obj.rotation.y += dt * 1.2; // talk props face the player via lookAt above, never spin
+        if (p.o.type === 'collect') p.obj.position.y = p.baseY + Math.sin(el * 2 + p.ph) * 0.25;
+        if (p.obj.userData.bob) p.obj.userData.bob.rotation.z = Math.sin(el * 1.4 + p.ph) * 0.45;
+        if (p.ring) { p.ring.scale.setScalar(1 + Math.sin(el * 2 + p.ph) * 0.12); p.ring.material.opacity = 0.35 + Math.sin(el * 2 + p.ph) * 0.15; }
+        if (Math.hypot(p.obj.position.x - this.pos.x, p.obj.position.z - this.pos.z) < p.r) this._trigger(p);
+      });
       const D = 8, H = 4.6, cx = this.pos.x + Math.sin(this.yaw) * D, cz = this.pos.z + Math.cos(this.yaw) * D;
-      this.camera.position.lerp(new THREE.Vector3(cx, H, cz), 1 - Math.exp(-8 * dt));
+      // While a focus close-up is active the camera eases toward the close-up
+      // position instead of the follow position (same smoothing, so it eases
+      // in and back out); otherwise it follows the player as before.
+      const focusCam = this.focusCamPos && this.focusUntil && now < this.focusUntil ? this.focusCamPos : null;
+      if (!focusCam) this.focusCamPos = null;
+      this.camera.position.lerp(focusCam || new THREE.Vector3(cx, H, cz), 1 - Math.exp(-8 * dt));
       if (this.shakeT > 0) { this.camera.position.x += (Math.random() - 0.5) * this.shakeT * 0.4; this.shakeT = Math.max(0, this.shakeT - dt * 2); }
       const look = this.focusUntil && now < this.focusUntil ? this.focusPos : this.pos.clone().add(new THREE.Vector3(0, 1.6, 0)); this._look = this._look || look.clone(); this._look.lerp(look, 1 - Math.exp(-5 * dt)); this.camera.lookAt(this._look);
       this.glow.position.set(this.pos.x, 4, this.pos.z); this.audio.updateListener(this.camera);
       if (this.dust) this.dust.rotation.y += dt * 0.01;
+      if (this._hearthLight) this._hearthLight.intensity = 9 + Math.sin(el * 7.3) * 1.4 + Math.sin(el * 13.1) * 0.8; // hearth flicker
+      if (this._hearthFlames) this._hearthFlames.forEach((f, i) => { const s = 1 + Math.sin(el * 9 + i * 2.1) * 0.12; f.scale.set(s, 1 + Math.sin(el * 11 + i) * 0.18, s); });
       if (this.codeRainTex) this.codeRainTex.offset.y += dt * 0.035; // code rain falls
       this.lastState += dt; if (this.lastState >= 0.1) { this.lastState = 0; this._emitState(); }
       this.fx.render();

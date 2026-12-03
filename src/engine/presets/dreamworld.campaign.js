@@ -125,7 +125,11 @@ const quest1 = {
     { id: 'n1-wheel-1', hold: 4.6, when: { type: 'pickup', item: 'wheels', count: 1 }, speaker: 'ego', text: 'One wheel. This is going to be a very sad tricycle.' },
     { id: 'n1-wheel-2', hold: 4.9, when: { type: 'objective', id: 'wheels' }, priority: 2, speaker: 'ego', text: 'Two. It rolls. That is more than I expected from this place.' },
     { id: 'n1-door-locked', hold: 3.6, when: { type: 'locked', id: 'doorknob' }, repeat: true, cooldown: 10, cycle: true, speaker: 'ego', text: ['The doorknob is staring at me. Wheels first.', "I'm not talking to a doorknob with empty hands."] },
-    { id: 'n1-door-talk', when: { type: 'talk', npc: 'doorknob' }, priority: 2, beats: [B('doorknob', 'Turn me and I will tell you a secret.', 3.4), B('ego', "I'm not turning you.", 2), B('doorknob', 'Then for free: the lantern hangs where the dream thins. Past the mushrooms. Do not trust the cards.', 7.3)] },
+    { id: 'n1-door-talk', when: { type: 'talk', npc: 'doorknob' }, priority: 2, queue: true, beats: [B('doorknob', 'Turn me and I will tell you a secret.', 3.4), B('ego', "I'm not turning you.", 2), B('doorknob', 'Then for free: the lantern hangs where the dream thins. Past the mushrooms. Do not trust the cards.', 7.3)] },
+    // Queued behind n1-door-talk (same talk trigger): once he has told Ego
+    // where the lantern is, he describes the layer below. queue:true is what
+    // lets both lines share one talk instead of the second being dropped.
+    { id: 'n1-door-next', hold: 6.2, when: { type: 'talk', npc: 'doorknob' }, priority: 2, queue: true, speaker: 'doorknob', text: 'The Burrow Floor. Pink mushrooms, card knights, and the Automaton, wound up tight.' },
     { id: 'n1-door-done', hold: 4.3, when: { type: 'objective', id: 'doorknob' }, speaker: 'ego', text: 'Past the mushrooms. Do not trust the cards. Great.' },
     { id: 'n1-lantern', hold: 4.1, when: { type: 'pickup', item: 'lantern' }, priority: 2, speaker: 'ego', text: 'Light. The first real light I have seen down here.' },
     idle(1, 'wheels', ['Something round is humming in the dark. Find it.', 'Wheels. Look for the glow.', "The cart won't build itself. Probably."], 4.1),
@@ -139,6 +143,9 @@ const quest2 = {
   name: 'The Neon Void', area: { style: 'void', radius: 28 }, primaryHex: '#00f3ff', secondaryHex: '#ff007f', fogColor: 0x020814, seed: 22,
   objectives: [
     { id: 'coils', type: 'collect', count: 2, label: 'Find 2 power coils', item: { shape: 'coil' } },
+    // The Doorknob stands in every night's Dream Central as a permanent talkable
+    // fixture: optional, no requires, so he never gates or blocks progress.
+    { id: 'doorknob', type: 'talk', optional: true, label: 'Talk to the Doorknob', npc: { name: 'The Doorknob' }, at: [[14, 10]] },
     { id: 'beacon', type: 'reach', label: 'Reach the beacon', requires: ['coils'], at: [[0, -16]] },
     { id: 'lever', type: 'collect', label: 'Find the brake lever', requires: ['beacon'], item: { shape: 'lever' }, unlocks: 'ability-brake' },
     { id: 'cart', type: 'activate', label: 'Fit the new parts', requires: ['lever'], at: [[6, 0]] },
@@ -150,6 +157,7 @@ const quest2 = {
     { id: 'n2-coil', hold: 4.6, when: { type: 'objective', id: 'coils' }, priority: 2, speaker: 'ego', text: 'Humming. They are humming a tune I almost know.' },
     { id: 'n2-beacon', hold: 3.1, when: { type: 'objective', id: 'beacon' }, speaker: 'chris', text: 'I know that melody. Keep going, Ego.' },
     { id: 'n2-lever', hold: 4.7, when: { type: 'pickup', item: 'lever' }, priority: 2, speaker: 'ego', text: 'A brake. For the first time, I can make this thing slow down.' },
+    { id: 'n2-door-next', hold: 6.4, when: { type: 'talk', npc: 'doorknob' }, priority: 2, queue: true, speaker: 'doorknob', text: 'The Neon Void. No floor, only light — and the Overmind, humming your name.' },
     idle(2, 'coils', ['Two coils. They glow. Find them.', 'The hum is louder to the left. Or right. Everything is a little left.'], 6.1),
     idle(2, 'beacon', ['Follow the light on the ground.', 'The beacon is on the far side. Of course it is.'], 4.3),
     idle(2, 'lever', ['A lever. Small, shiny, probably important.', 'Look for the glow.'], 4.6),
@@ -161,6 +169,9 @@ const quest3 = {
   name: 'Clockwork Tower', area: { style: 'clockwork', radius: 28 }, primaryHex: '#ffaa00', secondaryHex: '#ff0055', fogColor: 0x110802, seed: 33,
   objectives: [
     { id: 'gears', type: 'collect', count: 3, label: 'Find 3 clock gears', item: { shape: 'gear' } },
+    // The Doorknob stands in every night's Dream Central as a permanent talkable
+    // fixture: optional, no requires, so he never gates or blocks progress.
+    { id: 'doorknob', type: 'talk', optional: true, label: 'Talk to the Doorknob', npc: { name: 'The Doorknob' }, at: [[-14, 10]] },
     { id: 'pendulum', type: 'talk', label: 'Talk to the Pendulum', requires: ['gears'], npc: { name: 'The Pendulum' }, at: [[12, -10]] },
     { id: 'mirror', type: 'collect', label: 'Take the mirror shard', requires: ['pendulum'], item: { shape: 'shard' }, unlocks: 'ability-shield' },
     { id: 'cart', type: 'activate', label: 'Fit the shield', requires: ['mirror'], at: [[6, 0]] },
@@ -172,6 +183,7 @@ const quest3 = {
     { id: 'n3-gear', hold: 4.5, when: { type: 'objective', id: 'gears' }, priority: 2, speaker: 'ego', text: 'Three gears. Somebody has to be in charge of all this ticking.' },
     { id: 'n3-talk', when: { type: 'talk', npc: 'pendulum' }, priority: 2, beats: [B('pendulum', 'Tick. You are late. Tock. You were always late.', 4.3), B('ego', 'I need something that turns a hit around.', 3.1), B('pendulum', 'Then take the glass. It remembers every hit.', 4.1)] },
     { id: 'n3-mirror', hold: 5.4, when: { type: 'pickup', item: 'mirror' }, priority: 2, speaker: 'ego', text: 'A shard of mirror. It shows me something behind me. I do not turn around.' },
+    { id: 'n3-door-next', hold: 6.4, when: { type: 'talk', npc: 'doorknob' }, priority: 2, queue: true, speaker: 'doorknob', text: 'The Clockwork Tower. Chronos swings his pendulum like he owns time. He nearly does.' },
     idle(3, 'gears', ['Tick. Tock. Gears. Find them.', 'Something small and round, spinning for no reason.'], 4.1),
     idle(3, 'pendulum', ['The big swinging thing wants a word.', 'Follow the ticking.'], 3.2),
     idle(3, 'mirror', ['The glass is calling. Follow the glow.', 'It remembers every hit.'], 3.3),
@@ -183,6 +195,9 @@ const quest4 = {
   name: 'Monolith', area: { style: 'monolith', radius: 30 }, primaryHex: '#b700ff', secondaryHex: '#00f3ff', fogColor: 0x060012, seed: 44,
   objectives: [
     { id: 'coil', type: 'collect', label: 'Take the overdrive coil', item: { shape: 'overcoil' }, unlocks: 'ability-overdrive' },
+    // The Doorknob stands in every night's Dream Central as a permanent talkable
+    // fixture: optional, no requires, so he never gates or blocks progress.
+    { id: 'doorknob', type: 'talk', optional: true, label: 'Talk to the Doorknob', npc: { name: 'The Doorknob' }, at: [[14, -12]] },
     { id: 'summit', type: 'reach', label: 'Reach the summit door', requires: ['coil'], at: [[0, -20]] },
     { id: 'cart', type: 'activate', label: 'Light the engine', requires: ['summit'], at: [[6, 0]] },
     signObj(4),
@@ -191,6 +206,7 @@ const quest4 = {
     ...signLines(4),
     { id: 'n4-start', when: { type: 'start' }, priority: 2, beats: [B('chris', 'This is the last layer. I can hear my own alarm.', 4.1), B('ego', 'Then let us not hit snooze.', 2.7)] },
     { id: 'n4-coil', hold: 4.5, when: { type: 'pickup', item: 'coil' }, priority: 2, speaker: 'ego', text: 'It is warm. It feels like a guitar amp left on.' },
+    { id: 'n4-door-next', hold: 6.2, when: { type: 'talk', npc: 'doorknob' }, priority: 2, queue: true, speaker: 'doorknob', text: 'The Monolith. Quiet stone, loud stars — and the Seraph, guarding the way out.' },
     idle(4, 'coil', ['The last coil. It is loud. Follow the sound.', 'Purple light, humming.'], 4.0),
     idle(4, 'summit', ['The door is at the top of everything.', 'Walk toward the quiet.'], 3.3),
     idle(4, 'cart', ['Light the engine.', 'One more switch.', 'Three X marks left in the dark. Last chance to look.'], 4.1),

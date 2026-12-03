@@ -35,7 +35,7 @@ import n2i2 from '../assets/voice/cs-n2-intro-2.mp3.b64?raw';
 import n2o from '../assets/voice/n2-outro-1.mp3.b64?raw';
 import n3i1 from '../assets/voice/cs-n3-intro-1.mp3.b64?raw';
 
-// In-game dialogue clips (77) — every Narrator line in the quest stories.
+// In-game dialogue clips (81) — every Narrator line in the quest stories.
 // Clip ids follow the Narrator's convention (narrator.js _emit): line id,
 // line-id-N for multi-beat lines, --vN for cycle variants. Voices: Chris =
 // the locked xFactor voice; Ego = Cranky Sandpaper (same as the cutscenes);
@@ -43,8 +43,8 @@ import n3i1 from '../assets/voice/cs-n3-intro-1.mp3.b64?raw';
 // older; provisional cast); Pendulum = Measured Sundial
 // (avocado_v2:qvd_00325 — low, calm, precise, slow; provisional cast).
 // The Doorknob/Pendulum casts are catalog-entry matches only, flagged for
-// Chris to approve or replace. All 77 clips are 64k mono MP3 (~1.85 MB
-// raw, ~2.46 MB base64).
+// Chris to approve or replace. All 81 clips are 64k mono MP3 (~2.04 MB
+// raw, ~2.72 MB base64).
 import dn1sign1 from '../assets/voice/dialogue/n1-sign-1.mp3.b64?raw';
 import dn1sign2 from '../assets/voice/dialogue/n1-sign-2.mp3.b64?raw';
 import dn1sign3v1 from '../assets/voice/dialogue/n1-sign-3--v1.mp3.b64?raw';
@@ -57,6 +57,7 @@ import dn1doorlockedv2 from '../assets/voice/dialogue/n1-door-locked--v2.mp3.b64
 import dn1doortalk1 from '../assets/voice/dialogue/n1-door-talk-1.mp3.b64?raw';
 import dn1doortalk2 from '../assets/voice/dialogue/n1-door-talk-2.mp3.b64?raw';
 import dn1doortalk3 from '../assets/voice/dialogue/n1-door-talk-3.mp3.b64?raw';
+import dn1doornext from '../assets/voice/dialogue/n1-door-next.mp3.b64?raw';
 import dn1doordone from '../assets/voice/dialogue/n1-door-done.mp3.b64?raw';
 import dn1lantern from '../assets/voice/dialogue/n1-lantern.mp3.b64?raw';
 import dn1idlewheelsv1 from '../assets/voice/dialogue/n1-idle-wheels--v1.mp3.b64?raw';
@@ -79,6 +80,7 @@ import dn2start from '../assets/voice/dialogue/n2-start.mp3.b64?raw';
 import dn2coil from '../assets/voice/dialogue/n2-coil.mp3.b64?raw';
 import dn2beacon from '../assets/voice/dialogue/n2-beacon.mp3.b64?raw';
 import dn2lever from '../assets/voice/dialogue/n2-lever.mp3.b64?raw';
+import dn2doornext from '../assets/voice/dialogue/n2-door-next.mp3.b64?raw';
 import dn2idlecoilsv1 from '../assets/voice/dialogue/n2-idle-coils--v1.mp3.b64?raw';
 import dn2idlecoilsv2 from '../assets/voice/dialogue/n2-idle-coils--v2.mp3.b64?raw';
 import dn2idlebeaconv1 from '../assets/voice/dialogue/n2-idle-beacon--v1.mp3.b64?raw';
@@ -98,6 +100,7 @@ import dn3talk1 from '../assets/voice/dialogue/n3-talk-1.mp3.b64?raw';
 import dn3talk2 from '../assets/voice/dialogue/n3-talk-2.mp3.b64?raw';
 import dn3talk3 from '../assets/voice/dialogue/n3-talk-3.mp3.b64?raw';
 import dn3mirror from '../assets/voice/dialogue/n3-mirror.mp3.b64?raw';
+import dn3doornext from '../assets/voice/dialogue/n3-door-next.mp3.b64?raw';
 import dn3idlegearsv1 from '../assets/voice/dialogue/n3-idle-gears--v1.mp3.b64?raw';
 import dn3idlegearsv2 from '../assets/voice/dialogue/n3-idle-gears--v2.mp3.b64?raw';
 import dn3idlependulumv1 from '../assets/voice/dialogue/n3-idle-pendulum--v1.mp3.b64?raw';
@@ -114,6 +117,7 @@ import dn4sign3v2 from '../assets/voice/dialogue/n4-sign-3--v2.mp3.b64?raw';
 import dn4start1 from '../assets/voice/dialogue/n4-start-1.mp3.b64?raw';
 import dn4start2 from '../assets/voice/dialogue/n4-start-2.mp3.b64?raw';
 import dn4coil from '../assets/voice/dialogue/n4-coil.mp3.b64?raw';
+import dn4doornext from '../assets/voice/dialogue/n4-door-next.mp3.b64?raw';
 import dn4idlecoilv1 from '../assets/voice/dialogue/n4-idle-coil--v1.mp3.b64?raw';
 import dn4idlecoilv2 from '../assets/voice/dialogue/n4-idle-coil--v2.mp3.b64?raw';
 import dn4idlesummitv1 from '../assets/voice/dialogue/n4-idle-summit--v1.mp3.b64?raw';
@@ -152,6 +156,7 @@ export const VOICE_CLIPS = {
   'n1-door-talk-1': toUrl(dn1doortalk1),
   'n1-door-talk-2': toUrl(dn1doortalk2),
   'n1-door-talk-3': toUrl(dn1doortalk3),
+  'n1-door-next': toUrl(dn1doornext),
   'n1-door-done': toUrl(dn1doordone),
   'n1-lantern': toUrl(dn1lantern),
   'n1-idle-wheels--v1': toUrl(dn1idlewheelsv1),
@@ -174,6 +179,7 @@ export const VOICE_CLIPS = {
   'n2-coil': toUrl(dn2coil),
   'n2-beacon': toUrl(dn2beacon),
   'n2-lever': toUrl(dn2lever),
+  'n2-door-next': toUrl(dn2doornext),
   'n2-idle-coils--v1': toUrl(dn2idlecoilsv1),
   'n2-idle-coils--v2': toUrl(dn2idlecoilsv2),
   'n2-idle-beacon--v1': toUrl(dn2idlebeaconv1),
@@ -193,6 +199,7 @@ export const VOICE_CLIPS = {
   'n3-talk-2': toUrl(dn3talk2),
   'n3-talk-3': toUrl(dn3talk3),
   'n3-mirror': toUrl(dn3mirror),
+  'n3-door-next': toUrl(dn3doornext),
   'n3-idle-gears--v1': toUrl(dn3idlegearsv1),
   'n3-idle-gears--v2': toUrl(dn3idlegearsv2),
   'n3-idle-pendulum--v1': toUrl(dn3idlependulumv1),
@@ -209,6 +216,7 @@ export const VOICE_CLIPS = {
   'n4-start-1': toUrl(dn4start1),
   'n4-start-2': toUrl(dn4start2),
   'n4-coil': toUrl(dn4coil),
+  'n4-door-next': toUrl(dn4doornext),
   'n4-idle-coil--v1': toUrl(dn4idlecoilv1),
   'n4-idle-coil--v2': toUrl(dn4idlecoilv2),
   'n4-idle-summit--v1': toUrl(dn4idlesummitv1),

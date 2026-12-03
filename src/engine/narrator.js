@@ -24,6 +24,7 @@ export class Narrator {
     on('kill', (k) => { this.kills++; this.lastKill = performance.now(); this.lastProgress = this.lastKill; this._trigger('kill', { ...k, count: this.kills }); if (k.boss) this._trigger('bossDead', k); });
     on('damage', (d) => this._trigger('damage', d)); on('enemyWake', (w) => this._trigger('wake', w)); on('bossPhase', (p) => this._trigger('bossPhase', p));
     on('levelComplete', () => this._trigger('levelComplete', {})); on('gameOver', () => this._trigger('gameOver', {}));
+    on('bossOutro', () => this._trigger('bossOutro', {}));
     this.lastKill = this.lastProgress = performance.now(); this._trigger('start', {});
   }
   dispose() { this.offs.forEach((f) => f()); this.timers.forEach(clearTimeout); this.timers = []; this.queue = []; }
