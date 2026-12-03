@@ -26,6 +26,14 @@ import d4 from '../assets/voice/cs-d1-4.mp3.b64?raw';
 import n1 from '../assets/voice/cs-n1-intro-1.mp3.b64?raw';
 import n2 from '../assets/voice/cs-n1-intro-2.mp3.b64?raw';
 import o1 from '../assets/voice/n1-outro-1.mp3.b64?raw';
+// Chris's own voice, recorded Dec 2, 2026 (lines 1-10 of EGO-LINES-ORDERED):
+// cs-prologue-3/4/5, cs-n1-intro-1/2 and n1-outro-1 REPLACE the TTS Ego
+// clips; cs-n2-intro-1/2, n2-outro-1 and cs-n3-intro-1 are NEW (those
+// lines were silent before). 64kbps mono MP3, same embedding as the rest.
+import n2i1 from '../assets/voice/cs-n2-intro-1.mp3.b64?raw';
+import n2i2 from '../assets/voice/cs-n2-intro-2.mp3.b64?raw';
+import n2o from '../assets/voice/n2-outro-1.mp3.b64?raw';
+import n3i1 from '../assets/voice/cs-n3-intro-1.mp3.b64?raw';
 
 // In-game dialogue clips (77) — every Narrator line in the quest stories.
 // Clip ids follow the Narrator's convention (narrator.js _emit): line id,
@@ -129,6 +137,8 @@ export const VOICE_CLIPS = {
   'cs-prologue-4': toUrl(p4), 'cs-prologue-5': toUrl(p5), 'cs-prologue-6': toUrl(p6),
   'cs-d1-1': toUrl(d1), 'cs-d1-2': toUrl(d2), 'cs-d1-3': toUrl(d3), 'cs-d1-4': toUrl(d4),
   'cs-n1-intro-1': toUrl(n1), 'cs-n1-intro-2': toUrl(n2), 'n1-outro-1': toUrl(o1),
+  'cs-n2-intro-1': toUrl(n2i1), 'cs-n2-intro-2': toUrl(n2i2), 'n2-outro-1': toUrl(n2o),
+  'cs-n3-intro-1': toUrl(n3i1),
   // In-game dialogue (Narrator clip ids)
   'n1-sign-1': toUrl(dn1sign1),
   'n1-sign-2': toUrl(dn1sign2),

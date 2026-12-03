@@ -90,15 +90,18 @@ export class TextureFactory {
     x.fillStyle = v; x.fillRect(0, 0, 512, 512);
     return tex(c, false);
   }
-  /** Floating level label for a mirror-hub portal: "LEVEL 1" over the level name. Transparent background. */
+  /** Floating level label for a mirror-hub portal: "LEVEL 1" on its own
+   * line, with the level name on a SECOND line underneath — two clearly
+   * separated lines, so the name never reads as part of one long label
+   * and nothing gets clipped by the hallway frame. Transparent background. */
   static createLevelLabel(line1, line2, color = '#ff007f') {
-    const [c, x] = mk(512, 176);
+    const [c, x] = mk(512, 200);
     x.textAlign = 'center'; x.textBaseline = 'middle';
     x.shadowColor = 'rgba(0,0,0,0.9)'; x.shadowBlur = 10; x.shadowOffsetY = 3;
     x.fillStyle = color; x.font = '900 62px sans-serif';
-    x.fillText(line1, 256, 48);
-    x.fillStyle = '#f2f6ff'; x.font = '800 40px sans-serif';
-    x.fillText(line2, 256, 122);
+    x.fillText(line1, 256, 55);
+    x.fillStyle = '#f2f6ff'; x.font = '800 42px sans-serif';
+    x.fillText(line2, 256, 142);
     return tex(c, false);
   }
   static createPlayingCard(suit = '#ff0055') {

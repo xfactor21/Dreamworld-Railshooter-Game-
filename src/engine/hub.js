@@ -75,8 +75,10 @@ export class MirrorHub {
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, 0.5, 24), new THREE.MeshStandardMaterial({ color: 0x18092c, metalness: 0.85, roughness: 0.2 }));
       ped.position.y = -2.45;
       // Level label floating above the mirror (sprite, so it always faces the player).
+      // Two lines: "LEVEL n" over the level name. Dropped a touch lower
+      // (y 3.40) so the top line clears the pink hallway frame.
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: TextureFactory.createLevelLabel(`LEVEL ${id}`, (cfg.name || '').toUpperCase(), cfg.primaryHex), transparent: true, depthWrite: false }));
-      label.scale.set(5.2, 1.79, 1); label.position.set(0, 3.55, 0);
+      label.scale.set(5.2, 2.03, 1); label.position.set(0, 3.4, 0);
       g.add(frame, ring, halo, glass, ped, label);
       let lockMark = null;
       if (locked) {
