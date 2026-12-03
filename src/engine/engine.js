@@ -122,7 +122,7 @@ export class Omni3DEngine {
     const floorMat=PBRGenerator.createPBRGridMaterial({bg:'#0a0616',primary:this.cfg.primaryHex,secondary:this.cfg.secondaryHex,repeatX:42,repeatY:42});
     const floor=new THREE.Mesh(new THREE.PlaneGeometry(550,550),floorMat);
     floor.rotation.x=-Math.PI/2; floor.position.y=-15; floor.receiveShadow=true; this.scene.add(floor);
-    this._buildSky(); this._buildRailDust();
+    this._buildSky(); this._buildRailDust(); this._buildCodeRain();
     this._buildLandmarks();
   }
 
@@ -298,6 +298,51 @@ export class Omni3DEngine {
     const skyTex=TextureFactory.createSky(this.cfg.primaryHex,this.cfg.secondaryHex,'#'+this.cfg.fogColor.toString(16).padStart(6,'0'));
     const sky=new THREE.Mesh(new THREE.SphereGeometry(380,32,20),new THREE.MeshBasicMaterial({map:skyTex,side:THREE.BackSide,fog:false,depthWrite:false}));
     sky.renderOrder=-10; this.scene.add(sky);
+  }
+  // Code rain: strings of code falling way off beyond the track, visible
+  // through the fog — the Dreamworld's digital under-layer bleeding through
+  // the dark. A canvas texture of glyph columns on a ring of tall, faint,
+  // additive planes far outside the rail. fog:false so the darkness fog
+  // can't swallow them; low opacity + additive blending keeps them a
+  // backdrop, never a distraction. One shared canvas, one texture clone
+  // per plane so each scrolls at its own speed. 12 planes, 12 draw calls.
+  _buildCodeRain(){
+    const c=document.createElement('canvas'); c.width=256; c.height=512;
+    const x=c.getContext('2d');
+    x.clearRect(0,0,256,512);
+    const hex=(n)=>'#'+n.toString(16).padStart(6,'0');
+    const cols=[hex(this.cfg.primaryColor),hex(this.cfg.secondaryColor)];
+    const glyphs='01<>[]{}#=+*xX/\\';
+    for(let col=0;col<16;col++){
+      let y=Math.random()*512;
+      const len=5+((Math.random()*12)|0);
+      for(let i=0;i<len;i++){
+        const ch=glyphs[(Math.random()*glyphs.length)|0], head=i===0;
+        x.font=(head?'bold ':'')+'15px monospace'; x.textBaseline='top';
+        x.fillStyle=head?'#ffffff':cols[(Math.random()*cols.length)|0];
+        x.globalAlpha=head?0.9:0.28+Math.random()*0.3;
+        x.fillText(ch,col*16+2,y);
+        y+=16; if(y>512) break;
+      }
+    }
+    x.globalAlpha=1;
+    const base=new THREE.CanvasTexture(c);
+    base.wrapS=base.wrapT=THREE.RepeatWrapping; base.repeat.set(2,2);
+    this._codeRainBase=base;
+    this.codeRain=[];
+    for(let i=0;i<12;i++){
+      const t=base.clone(); t.needsUpdate=true;
+      const m=new THREE.MeshBasicMaterial({map:t,transparent:true,opacity:0.3,blending:THREE.AdditiveBlending,depthWrite:false,fog:false,side:THREE.DoubleSide});
+      const plane=new THREE.Mesh(new THREE.PlaneGeometry(36+Math.random()*24,80+Math.random()*40),m);
+      // Ring around the world centre, 115–170u out: well beyond the rail
+      // (radius ~45–63) and the fog edge, facing the track.
+      const a=(i/12)*Math.PI*2+Math.random()*0.4, r=115+Math.random()*55;
+      plane.position.set(Math.cos(a)*r,-4+Math.random()*44,Math.sin(a)*r);
+      plane.lookAt(0,plane.position.y,0);
+      plane.renderOrder=-5;
+      plane.userData.rainTex=t; plane.userData.rainSpeed=0.015+Math.random()*0.025;
+      this.scene.add(plane); this.codeRain.push(plane);
+    }
   }
   _buildRailDust(){
     const n=420, pos=new Float32Array(n*3);
@@ -829,6 +874,7 @@ export class Omni3DEngine {
       this.sun.position.copy(cam.position).add(new THREE.Vector3(25,50,30)); this.sun.target.position.copy(cam.position); this.sun.target.updateMatrixWorld();
       if(this._bossLight){ const bu=this.boss.userData; if(bu.alive&&this.boss.visible){ this._bossLight.visible=true; this._bossLight.position.copy(this.boss.position).addScaledVector(cam.position.clone().sub(this.boss.position).normalize(),10); this._bossLight.position.y+=3; } else this._bossLight.visible=false; }
       if(this.railDust) this.railDust.rotation.y+=dt*0.005;
+      if(this.codeRain) for(const p of this.codeRain) p.userData.rainTex.offset.y+=p.userData.rainSpeed*dt; // code falls
       this.audio.updateListener(cam);
       if(this.cb.onReticle){ const sc=this._scheme(), r=sc.reticle(this); this.cb.onReticle(r.x,r.y,this.locked,sc.id); }
       this._updateHands(dt); // P7: throw animation
@@ -943,6 +989,7 @@ export class Omni3DEngine {
   }
   dispose(){
     cancelAnimationFrame(this.animId);
+    if(this._codeRainBase) this._codeRainBase.dispose();
     window.removeEventListener('resize',this._onResize);
     window.removeEventListener('pointerdown',this._onDown); window.removeEventListener('pointermove',this._onMove); window.removeEventListener('pointerup',this._onUp); window.removeEventListener('keydown',this._onKey); window.removeEventListener('keyup',this._onKey);
     this.plugins.forEach(p=>p.dispose&&p.dispose(this));

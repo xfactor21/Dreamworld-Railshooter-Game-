@@ -23,27 +23,56 @@ export function defaultAvatar(P, Q) {
     M(new THREE.CylinderGeometry(0.12, 0.12, 1.0, 8), dark, [-0.62, 1.2, 0]), M(new THREE.CylinderGeometry(0.12, 0.12, 1.0, 8), dark, [0.62, 1.2, 0]));
   return g;
 }
+/** Canvas texture of falling-code glyph columns, shared by the hub's distant
+ * code-rain planes. One 256x512 canvas, scrolled via texture.offset in the tick. */
+function makeCodeRainTexture() {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 512;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, 256, 512);
+  const chars = '01<>/\\{}[]#$%&*+=アイウエオカキクケコサシスセソタチツテト';
+  const cols = ['#00f3ff', '#ff007f', '#39ff88', '#7df9ff'];
+  ctx.font = 'bold 20px monospace'; ctx.textBaseline = 'top';
+  for (let col = 0; col < 16; col++) {
+    const x = col * 16 + 2, n = 8 + Math.floor(Math.random() * 18);
+    const color = cols[col % cols.length];
+    for (let row = 0; row < n; row++) {
+      const y = row * 22 + Math.floor(Math.random() * 6);
+      const head = row === n - 1;
+      ctx.globalAlpha = head ? 0.95 : 0.25 + Math.random() * 0.5;
+      ctx.fillStyle = head ? '#ffffff' : color;
+      ctx.fillText(chars[Math.floor(Math.random() * chars.length)], x, y);
+    }
+  }
+  ctx.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+/** Soft additive glow halo so a small item reads as lit without a real light. */
+const halo = (r, color, opacity = 0.14) => new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
 const ITEMS = {
   // Every item has its own silhouette + colour + material — no two read the same.
   // gear: toothed brass wheel (N3). wheel: steel tyre + brass hub + rim glow (N1).
-  gear: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.TorusGeometry(0.55, 0.16, 8, 16), brass())); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; g.add(M(new THREE.BoxGeometry(0.22, 0.3, 0.2), brass(), [Math.cos(a) * 0.82, Math.sin(a) * 0.82, 0], [0, 0, a])); } g.add(M(new THREE.CylinderGeometry(0.2, 0.2, 0.24, 10), metal(Q, 0.3), [0, 0, 0], [Math.PI / 2, 0, 0])); return g; },
-  wheel: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.TorusGeometry(0.6, 0.16, 10, 24), metal(0x2a2f3a, 0.3)), M(new THREE.TorusGeometry(0.6, 0.05, 8, 24), mat(P, 1.1), [0, 0, 0.14]), M(new THREE.TorusGeometry(0.6, 0.05, 8, 24), mat(P, 1.1), [0, 0, -0.14]), M(new THREE.CylinderGeometry(0.16, 0.16, 0.34, 10), brass(), [0, 0, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 4; i++) g.add(M(new THREE.BoxGeometry(1.1, 0.1, 0.1), brass(), [0, 0, 0], [0, 0, (i / 4) * Math.PI])); return g; },
-  gem: (P) => M(new THREE.OctahedronGeometry(0.6), mat(P, 1)),
-  // coil (N2 power coil): copper winding + cyan core. shard (N3 mirror shard): angular glass.
+  gear: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.TorusGeometry(0.55, 0.16, 8, 16), brass())); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; g.add(M(new THREE.BoxGeometry(0.22, 0.3, 0.2), brass(), [Math.cos(a) * 0.82, Math.sin(a) * 0.82, 0], [0, 0, a])); } g.add(M(new THREE.CylinderGeometry(0.2, 0.2, 0.24, 10), metal(Q, 0.3), [0, 0, 0], [Math.PI / 2, 0, 0])); const cap = M(new THREE.SphereGeometry(0.12, 10, 8), mat(P, 1.4), [0, 0, 0.16]); g.add(cap, halo(0.95, P, 0.1)); return g; },
+  // wheel (N1): treaded steel tyre, 6 brass spokes, brass hub with a glowing pink X cap.
+  wheel: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.TorusGeometry(0.6, 0.16, 10, 24), metal(0x2a2f3a, 0.3)), M(new THREE.TorusGeometry(0.6, 0.05, 8, 24), mat(P, 1.1), [0, 0, 0.14]), M(new THREE.TorusGeometry(0.6, 0.05, 8, 24), mat(P, 1.1), [0, 0, -0.14]), M(new THREE.CylinderGeometry(0.16, 0.16, 0.34, 10), brass(), [0, 0, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 6; i++) g.add(M(new THREE.BoxGeometry(1.1, 0.09, 0.09), brass(), [0, 0, 0], [0, 0, (i / 6) * Math.PI])); for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; g.add(M(new THREE.BoxGeometry(0.14, 0.1, 0.22), metal(0x11131a, 0.5), [Math.cos(a) * 0.72, Math.sin(a) * 0.72, 0], [0, 0, a])); } g.add(M(new THREE.BoxGeometry(0.3, 0.07, 0.05), mat(P, 1.5), [0, 0, 0.2], [0, 0, 0.785]), M(new THREE.BoxGeometry(0.3, 0.07, 0.05), mat(P, 1.5), [0, 0, 0.2], [0, 0, -0.785])); g.add(halo(0.95, P, 0.12)); return g; },
+  // gem: faceted octahedron with a hot inner core + brass setting ring.
+  gem: (P) => { const g = new THREE.Group(); g.add(M(new THREE.OctahedronGeometry(0.6), mat(P, 1))); g.add(M(new THREE.OctahedronGeometry(0.32), mat(0xffffff, 1.8))); const ring = M(new THREE.TorusGeometry(0.58, 0.05, 6, 20), brass(), [0, 0, 0], [Math.PI / 2, 0, 0]); g.add(ring, halo(0.9, P, 0.12)); return g; },
+  // coil (N2 power coil): copper winding + cyan core + end caps. shard (N3 mirror shard): angular glass.
   // overcoil (N4 overdrive coil): violet winding + hot-pink core. Three different objects now.
-  coil: (P, Q) => { const g = new THREE.Group(); const copper = new THREE.MeshStandardMaterial({ color: 0xb87333, emissive: 0x5a2e08, emissiveIntensity: 0.3, roughness: 0.25, metalness: 1.0 }); for (let i = 0; i < 3; i++) g.add(M(new THREE.TorusGeometry(0.5 - i * 0.07, 0.11, 8, 20), copper, [0, -0.28 + i * 0.28, 0], [Math.PI / 2, 0, 0])); g.add(M(new THREE.SphereGeometry(0.3, 12, 10), mat(Q, 1.3))); return g; },
-  shard: (P, Q) => { const g = new THREE.Group(); const s = M(new THREE.OctahedronGeometry(0.62), glassMat(Q, 0.85)); s.scale.set(0.55, 1.5, 0.28); g.add(s); g.add(M(new THREE.BoxGeometry(0.08, 1.5, 0.08), metal(0xd8e6ff, 0.15), [0.3, 0, 0], [0, 0, 0.25])); return g; },
-  overcoil: (P, Q) => { const g = new THREE.Group(); for (let i = 0; i < 3; i++) g.add(M(new THREE.TorusGeometry(0.48 - i * 0.06, 0.12, 8, 20), metal(P, 0.3), [0, -0.26 + i * 0.26, 0], [Math.PI / 2, 0, 0])); g.add(M(new THREE.OctahedronGeometry(0.34), mat(P, 1.5))); return g; },
+  coil: (P, Q) => { const g = new THREE.Group(); const copper = new THREE.MeshStandardMaterial({ color: 0xb87333, emissive: 0x5a2e08, emissiveIntensity: 0.3, roughness: 0.25, metalness: 1.0 }); for (let i = 0; i < 3; i++) g.add(M(new THREE.TorusGeometry(0.5 - i * 0.07, 0.11, 8, 20), copper, [0, -0.28 + i * 0.28, 0], [Math.PI / 2, 0, 0])); g.add(M(new THREE.SphereGeometry(0.3, 12, 10), mat(Q, 1.3))); g.add(M(new THREE.CylinderGeometry(0.3, 0.3, 0.1, 10), metal(0x2a2f3a, 0.35), [0, 0.5, 0]), M(new THREE.CylinderGeometry(0.3, 0.3, 0.1, 10), metal(0x2a2f3a, 0.35), [0, -0.5, 0])); g.add(halo(0.9, Q, 0.12)); return g; },
+  shard: (P, Q) => { const g = new THREE.Group(); const s = M(new THREE.OctahedronGeometry(0.62), glassMat(Q, 0.85)); s.scale.set(0.55, 1.5, 0.28); g.add(s); const s2 = M(new THREE.OctahedronGeometry(0.4), glassMat(P, 0.8)); s2.scale.set(0.5, 1.3, 0.25); s2.position.set(-0.45, -0.2, -0.15); s2.rotation.z = 0.4; g.add(s2); g.add(M(new THREE.BoxGeometry(0.08, 1.5, 0.08), metal(0xd8e6ff, 0.15), [0.3, 0, 0], [0, 0, 0.25])); g.add(halo(0.9, Q, 0.1)); return g; },
+  overcoil: (P, Q) => { const g = new THREE.Group(); for (let i = 0; i < 3; i++) g.add(M(new THREE.TorusGeometry(0.48 - i * 0.06, 0.12, 8, 20), metal(P, 0.3), [0, -0.26 + i * 0.26, 0], [Math.PI / 2, 0, 0])); g.add(M(new THREE.OctahedronGeometry(0.34), mat(P, 1.5))); g.add(M(new THREE.CylinderGeometry(0.28, 0.28, 0.1, 10), metal(0x2a2f3a, 0.35), [0, 0.48, 0]), M(new THREE.CylinderGeometry(0.28, 0.28, 0.1, 10), metal(0x2a2f3a, 0.35), [0, -0.48, 0])); const ring = M(new THREE.TorusGeometry(0.62, 0.04, 6, 20), mat(P, 1.4), [0, 0, 0], [Math.PI / 2, 0, 0]); g.add(ring, halo(0.9, P, 0.12)); return g; },
   // xsign: the X mounted on a post with a plaque + frame — a sign, not a billboard.
-  xsign: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.07, 0.09, 1.7, 8), metal(0x3a2a4a, 0.5), [0, -0.85, 0]), M(new THREE.BoxGeometry(1.7, 1.7, 0.1), metal(0x1a0a28, 0.6), [0, 0.55, 0])); g.add(M(new THREE.BoxGeometry(1.5, 0.2, 0.22), mat(Q, 1.5), [0, 0.55, 0], [0, 0, 0.785]), M(new THREE.BoxGeometry(1.5, 0.2, 0.22), mat(P, 1.5), [0, 0.55, 0], [0, 0, -0.785])); return g; },
-  // lamp: cage + warm glass + handle — the only warm light in N1.
-  lamp: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.SphereGeometry(0.4, 12, 10), mat(0xffe08a, 1.5))); for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2; g.add(M(new THREE.CylinderGeometry(0.04, 0.04, 1.0, 6), metal(0x2a2f3a, 0.35), [Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42])); } g.add(M(new THREE.CylinderGeometry(0.3, 0.38, 0.14, 10), metal(0x2a2f3a, 0.35), [0, -0.52, 0]), M(new THREE.TorusGeometry(0.2, 0.04, 6, 12, Math.PI), metal(0x2a2f3a, 0.35), [0, 0.5, 0])); return g; },
-  // lever: base + angled red handle with a grip ball.
-  lever: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.34, 0.44, 0.22, 10), metal(0x2a2f3a, 0.4), [0, -0.55, 0]), M(new THREE.CylinderGeometry(0.07, 0.07, 1.3, 8), metal(0xcc2233, 0.35), [0, 0, 0], [0, 0, 0.5]), M(new THREE.SphereGeometry(0.2, 10, 8), mat(P, 1), [-0.3, 0.55, 0])); return g; },
+  xsign: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.07, 0.09, 1.7, 8), metal(0x3a2a4a, 0.5), [0, -0.85, 0]), M(new THREE.BoxGeometry(1.7, 1.7, 0.1), metal(0x1a0a28, 0.6), [0, 0.55, 0])); g.add(M(new THREE.BoxGeometry(1.5, 0.2, 0.22), mat(Q, 1.5), [0, 0.55, 0], [0, 0, 0.785]), M(new THREE.BoxGeometry(1.5, 0.2, 0.22), mat(P, 1.5), [0, 0.55, 0], [0, 0, -0.785])); g.add(M(new THREE.BoxGeometry(1.78, 0.07, 0.12), mat(Q, 1.2), [0, 1.44, 0]), M(new THREE.BoxGeometry(1.78, 0.07, 0.12), mat(Q, 1.2), [0, -0.34, 0]), M(new THREE.BoxGeometry(0.07, 1.78, 0.12), mat(P, 1.2), [-0.88, 0.55, 0]), M(new THREE.BoxGeometry(0.07, 1.78, 0.12), mat(P, 1.2), [0.88, 0.55, 0])); g.add(M(new THREE.SphereGeometry(0.12, 10, 8), brass(), [0, 1.5, 0]), M(new THREE.BoxGeometry(1.2, 0.12, 0.7), metal(0x1a0f22, 0.5), [0, -1.72, 0])); return g; },
+  // lamp: cage + warm glass + flame core + halo — the only warm light in N1.
+  lamp: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.SphereGeometry(0.42, 12, 10), mat(0xffe08a, 1.5))); g.add(M(new THREE.SphereGeometry(0.18, 10, 8), mat(0xfff6d8, 2.2))); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.add(M(new THREE.CylinderGeometry(0.035, 0.035, 1.0, 6), metal(0x2a2f3a, 0.35), [Math.cos(a) * 0.44, 0, Math.sin(a) * 0.44])); } g.add(M(new THREE.CylinderGeometry(0.3, 0.38, 0.14, 10), metal(0x2a2f3a, 0.35), [0, -0.52, 0]), M(new THREE.TorusGeometry(0.2, 0.04, 6, 12, Math.PI), metal(0x2a2f3a, 0.35), [0, 0.5, 0])); g.add(M(new THREE.ConeGeometry(0.32, 0.22, 10), brass(), [0, 0.58, 0])); g.add(halo(0.85, 0xffe08a, 0.18)); return g; },
+  // lever: base plate + angled red handle with a grip ball + white band.
+  lever: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.BoxGeometry(1.0, 0.1, 1.0), metal(0x1a0f22, 0.5), [0, -0.66, 0]), M(new THREE.CylinderGeometry(0.34, 0.44, 0.22, 10), metal(0x2a2f3a, 0.4), [0, -0.55, 0]), M(new THREE.CylinderGeometry(0.07, 0.07, 1.3, 8), metal(0xcc2233, 0.35), [0, 0, 0], [0, 0, 0.5]), M(new THREE.SphereGeometry(0.2, 10, 8), mat(P, 1), [-0.3, 0.55, 0])); g.add(M(new THREE.SphereGeometry(0.14, 10, 8), metal(0x2a2f3a, 0.35), [0, -0.4, 0])); const band = M(new THREE.TorusGeometry(0.09, 0.03, 6, 12), mat(0xffffff, 0.9), [-0.12, 0.2, 0], [0, 0, 0.5]); g.add(band); return g; },
   // beacon (N2 reach): cyan crystal on a plinth — a vertical beacon, not a flat ring.
-  beacon: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.55, 0.75, 0.9, 10), metal(0x2a2f3a, 0.4), [0, 0.45, 0])); const cr = M(new THREE.OctahedronGeometry(0.55), glassMat(Q, 0.9)); cr.scale.set(0.7, 1.6, 0.7); cr.position.set(0, 1.7, 0); g.add(cr); g.add(M(new THREE.SphereGeometry(0.22, 10, 8), mat(Q, 1.6), [0, 2.7, 0])); return g; },
+  beacon: (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.55, 0.75, 0.9, 10), metal(0x2a2f3a, 0.4), [0, 0.45, 0])); const cr = M(new THREE.OctahedronGeometry(0.55), glassMat(Q, 0.9)); cr.scale.set(0.7, 1.6, 0.7); cr.position.set(0, 1.7, 0); g.add(cr); g.add(M(new THREE.SphereGeometry(0.22, 10, 8), mat(Q, 1.6), [0, 2.7, 0])); const ring = M(new THREE.TorusGeometry(0.62, 0.04, 6, 20), mat(Q, 1.3), [0, 1.7, 0], [Math.PI / 2, 0, 0]); const ground = M(new THREE.TorusGeometry(0.95, 0.05, 6, 24), mat(Q, 0.9), [0, 0.06, 0], [Math.PI / 2, 0, 0]); g.add(ring, ground, halo(1.1, Q, 0.12)); return g; },
   // summit (N4 reach): a stone arch / door frame with a glowing rune in the opening.
-  summit: (P, Q) => { const g = new THREE.Group(); const stone = new THREE.MeshStandardMaterial({ color: 0x1a1426, roughness: 0.9, metalness: 0.05 }); g.add(M(new THREE.BoxGeometry(0.32, 3.4, 0.32), stone, [-1.15, 1.7, 0]), M(new THREE.BoxGeometry(0.32, 3.4, 0.32), stone, [1.15, 1.7, 0]), M(new THREE.BoxGeometry(2.62, 0.32, 0.32), stone, [0, 3.4, 0])); const hex = '#' + P.toString(16).padStart(6, '0'); const runeTex = TextureFactory.createRune(hex); const rune = new THREE.MeshStandardMaterial({ map: runeTex, emissive: P, emissiveMap: runeTex, emissiveIntensity: 1.4, roughness: 0.6, side: THREE.DoubleSide }); g.add(M(new THREE.PlaneGeometry(1.7, 1.7), rune, [0, 1.7, 0])); g.add(M(new THREE.BoxGeometry(0.06, 3.0, 0.06), mat(P, 1.2), [-0.98, 1.7, 0.05]), M(new THREE.BoxGeometry(0.06, 3.0, 0.06), mat(P, 1.2), [0.98, 1.7, 0.05])); return g; },
+  summit: (P, Q) => { const g = new THREE.Group(); const stone = new THREE.MeshStandardMaterial({ color: 0x1a1426, roughness: 0.9, metalness: 0.05 }); g.add(M(new THREE.BoxGeometry(0.32, 3.4, 0.32), stone, [-1.15, 1.7, 0]), M(new THREE.BoxGeometry(0.32, 3.4, 0.32), stone, [1.15, 1.7, 0]), M(new THREE.BoxGeometry(2.62, 0.32, 0.32), stone, [0, 3.4, 0])); const hex = '#' + P.toString(16).padStart(6, '0'); const runeTex = TextureFactory.createRune(hex); const rune = new THREE.MeshStandardMaterial({ map: runeTex, emissive: P, emissiveMap: runeTex, emissiveIntensity: 1.4, roughness: 0.6, side: THREE.DoubleSide }); g.add(M(new THREE.PlaneGeometry(1.7, 1.7), rune, [0, 1.7, 0])); g.add(M(new THREE.BoxGeometry(0.06, 3.0, 0.06), mat(P, 1.2), [-0.98, 1.7, 0.05]), M(new THREE.BoxGeometry(0.06, 3.0, 0.06), mat(P, 1.2), [0.98, 1.7, 0.05])); g.add(M(new THREE.BoxGeometry(2.9, 0.18, 1.0), stone, [0, 0.09, 0])); const f1 = M(new THREE.OctahedronGeometry(0.22), mat(P, 1.3), [-1.6, 1.2, 0.3]); const f2 = M(new THREE.OctahedronGeometry(0.22), mat(Q, 1.3), [1.6, 1.2, 0.3]); g.add(f1, f2, halo(1.6, P, 0.08)); return g; },
 };
 const npcDefault = (P, Q) => { const g = new THREE.Group(); g.add(M(new THREE.ConeGeometry(0.9, 2.6, 10), new THREE.MeshStandardMaterial({ color: 0x1a0a28, roughness: 0.6 }), [0, 1.3, 0]), M(new THREE.SphereGeometry(0.45, 12, 10), mat(Q, 0.6), [0, 2.9, 0]), M(new THREE.SphereGeometry(0.1, 8, 6), mat(0xffffff, 1.5), [-0.16, 2.95, 0.38]), M(new THREE.SphereGeometry(0.1, 8, 6), mat(0xffffff, 1.5), [0.16, 2.95, 0.38])); return g; };
 /** The Doorknob, replaced by a DOOR: a weathered wooden door standing alone among the roots,
@@ -133,29 +162,89 @@ export class QuestScene {
     const spawnX = 0, spawnZ = R * 0.55; // keep props out of the spawn view (audit A9)
     const clearOfSpawn = (x, z) => Math.hypot(x - spawnX, z - spawnZ) >= 6 && (z < 0 ? Math.hypot(x, z) : z > spawnZ ? Math.hypot(x, z - spawnZ) : Math.abs(x)) >= 4;
     const shadowed = (o) => { o.traverse((m) => { if (m.isMesh && m.material && !m.material.transparent) m.castShadow = true; }); return o; };
-    for (let i = 0; i < 46; i++) {
-      let a = this.rand() * Math.PI * 2, r = 5 + this.rand() * (R - 3), x = Math.cos(a) * r, z = Math.sin(a) * r;
-      if (!clearOfSpawn(x, z)) { a += Math.PI / 3; x = Math.cos(a) * r; z = Math.sin(a) * r; if (!clearOfSpawn(x, z)) continue; }
-      const s = 0.6 + this.rand() * 1.4; let o;
+    // ---- Designed hub layout (not random scatter): a central plaza around the
+    // cart platform, lit paths out to four distinct zones, and a gate framing
+    // the spawn path — so the hub reads as a place, not random shapes.
+    // Plaza: stone disc + glowing rim + a ring hugging the cart platform.
+    const plaza = new THREE.Mesh(new THREE.CircleGeometry(5.6, 40), new THREE.MeshStandardMaterial({ color: 0x20122e, roughness: 0.8, metalness: 0.15 }));
+    plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.02; plaza.receiveShadow = true; this.scene.add(plaza);
+    const plazaRim = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.08, 8, 48), mat(c.secondaryColor, 0.9));
+    plazaRim.rotation.x = Math.PI / 2; plazaRim.position.y = 0.06; this.scene.add(plazaRim);
+    const platformRing = new THREE.Mesh(new THREE.RingGeometry(3.5, 3.85, 48), new THREE.MeshBasicMaterial({ color: c.primaryColor, transparent: true, opacity: 0.4, side: THREE.DoubleSide }));
+    platformRing.rotation.x = -Math.PI / 2; platformRing.position.y = 0.03; this.scene.add(platformRing);
+    // Zone centres: grove NE, pillar court NW, card garden SW, crystal hollow SE.
+    // (Spawn is at +Z / 90°, so no zone sits in the spawn view.)
+    const zoneAt = (deg) => { const a = (deg * Math.PI) / 180; return { a, x: Math.cos(a) * R * 0.62, z: Math.sin(a) * R * 0.62 }; };
+    const grove = zoneAt(30), court = zoneAt(150), garden = zoneAt(210), hollow = zoneAt(330);
+    // Lit paths: one strip + glow line from the plaza edge to each zone, and one
+    // from the plaza to the spawn point, so the ground itself reads as a layout.
+    const pathMat = new THREE.MeshStandardMaterial({ color: 0x1a0f26, roughness: 0.9, metalness: 0.1 });
+    const pathTo = (tx, tz) => {
+      const dx = tx, dz = tz, len = Math.hypot(dx, dz) - 5.0, mid = (5.0 + Math.hypot(dx, dz)) / 2, a = Math.atan2(dz, dx);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.05, len), pathMat);
+      strip.position.set(Math.cos(a) * mid, 0.025, Math.sin(a) * mid); strip.rotation.y = Math.PI / 2 - a; strip.receiveShadow = true; this.scene.add(strip);
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, len), mat(c.primaryColor, 0.7));
+      line.position.set(Math.cos(a) * mid, 0.05, Math.sin(a) * mid); line.rotation.y = Math.PI / 2 - a; this.scene.add(line);
+    };
+    pathTo(grove.x, grove.z); pathTo(court.x, court.z); pathTo(garden.x, garden.z); pathTo(hollow.x, hollow.z); pathTo(0, R * 0.55);
+    // Gate pillars flanking the spawn path where it meets the plaza.
+    const gateKind = st === 'burrow' ? 'stalagmite' : st === 'clockwork' ? 'pillar' : st === 'monolith' ? 'runeSlab' : 'panel';
+    // Motivated light: the two off-centre pools now sit over the grove and the
+    // card garden (diagonal pair) instead of at arbitrary offsets.
+    if (this._pools && this._pools[1]) this._pools[1].position.set(grove.x, 4, grove.z);
+    if (this._pools && this._pools[2]) this._pools[2].position.set(garden.x, 4, garden.z);
+    // Per-style prop builders, built at the origin; placement sets x/z.
+    const makeProp = (kind, s) => {
+      let o;
       if (st === 'burrow') {
-        if (i % 4 === 0) o = M(new THREE.CylinderGeometry(0.2 * s, 0.5 * s, 4 * s, 7), new THREE.MeshStandardMaterial({ color: 0x2a1236, roughness: 0.9 }), [x, 2 * s, z], [0.12, 0, 0.1]);
-        else if (i % 4 === 1) { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.15 * s, 0.2 * s, 1.2 * s, 6), mat(0xffffff, 0.3), [0, 0.6 * s, 0]), M(new THREE.ConeGeometry(0.8 * s, 0.7 * s, 10), mat(c.primaryColor, 0.7), [0, 1.4 * s, 0])); for (let d = 0; d < 3; d++) { const da = (d / 3) * Math.PI * 2; g.add(M(new THREE.SphereGeometry(0.09 * s, 6, 5), mat(0xffffff, 0.8), [Math.cos(da) * 0.45 * s, 1.45 * s, Math.sin(da) * 0.45 * s])); } g.position.set(x, 0, z); o = g; }
-        else if (i % 4 === 2) { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.3 * s, 0.4 * s, 0.3 * s, 8), new THREE.MeshStandardMaterial({ color: 0x1a0f22, roughness: 0.9 }), [0, 0.15 * s, 0]), M(new THREE.OctahedronGeometry(0.55 * s), mat(c.secondaryColor, 0.9), [0, 0.9 * s, 0])); g.position.set(x, 0, z); o = g; }
-        else o = M(new THREE.BoxGeometry(1.4 * s, 2 * s, 0.06), new THREE.MeshStandardMaterial({ map: cardTex, roughness: 0.3 }), [x, 1.4 + this.rand() * 2, z], [0.2, this.rand() * 6, 0.1]);
+        if (kind === 'stalagmite') o = M(new THREE.CylinderGeometry(0.2 * s, 0.5 * s, 4 * s, 7), new THREE.MeshStandardMaterial({ color: 0x2a1236, roughness: 0.9 }), [0, 2 * s, 0], [0.12, 0, 0.1]);
+        else if (kind === 'mushroom') { const gg = new THREE.Group(); gg.add(M(new THREE.CylinderGeometry(0.15 * s, 0.2 * s, 1.2 * s, 6), mat(0xffffff, 0.3), [0, 0.6 * s, 0]), M(new THREE.ConeGeometry(0.8 * s, 0.7 * s, 10), mat(c.primaryColor, 0.7), [0, 1.4 * s, 0])); for (let d = 0; d < 3; d++) { const da = (d / 3) * Math.PI * 2; gg.add(M(new THREE.SphereGeometry(0.09 * s, 6, 5), mat(0xffffff, 0.8), [Math.cos(da) * 0.45 * s, 1.45 * s, Math.sin(da) * 0.45 * s])); } o = gg; }
+        else if (kind === 'crystal') { const gg = new THREE.Group(); gg.add(M(new THREE.CylinderGeometry(0.3 * s, 0.4 * s, 0.3 * s, 8), new THREE.MeshStandardMaterial({ color: 0x1a0f22, roughness: 0.9 }), [0, 0.15 * s, 0]), M(new THREE.OctahedronGeometry(0.55 * s), mat(c.secondaryColor, 0.9), [0, 0.9 * s, 0])); o = gg; }
+        else o = M(new THREE.BoxGeometry(1.4 * s, 2 * s, 0.06), new THREE.MeshStandardMaterial({ map: cardTex, roughness: 0.3 }), [0, 1.4 + this.rand() * 2, 0], [0.2, this.rand() * 6, 0.1]);
       } else if (st === 'clockwork') {
-        if (i % 3 === 0) { const g = new THREE.Group(); g.add(M(new THREE.TorusGeometry(1.1 * s, 0.22 * s, 8, 18), brass())); for (let k = 0; k < 6; k++) { const ka = (k / 6) * Math.PI * 2; g.add(M(new THREE.BoxGeometry(0.24 * s, 0.34 * s, 0.2 * s), brass(), [Math.cos(ka) * 1.3 * s, Math.sin(ka) * 1.3 * s, 0], [0, 0, ka])); } g.position.set(x, 1.2 * s, z); g.rotation.set(0, this.rand() * 3, (this.rand() - 0.5) * 0.6); o = g; }
-        else if (i % 3 === 1) { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.32 * s, 0.32 * s, 3.4 * s, 10), metal(0x3a2f1a, 0.45), [0, 1.7 * s, 0]), M(new THREE.TorusGeometry(0.42 * s, 0.1 * s, 8, 14), brass(), [0, 3.3 * s, 0], [Math.PI / 2, 0, 0])); g.position.set(x, 0, z); o = g; }
-        else { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.7 * s, 0.7 * s, 0.24 * s, 14), metal(0x2a2f3a, 0.4), [0, 1.1 * s, 0], [Math.PI / 2, 0, 0]), M(new THREE.CircleGeometry(0.55 * s, 20), mat(0xfff2c9, 0.7), [0, 1.1 * s, 0.14]), M(new THREE.BoxGeometry(0.06 * s, 0.5 * s, 0.04), mat(c.primaryColor, 1.2), [0, 1.25 * s, 0.16], [0, 0, 0.7]), M(new THREE.CylinderGeometry(0.1 * s, 0.1 * s, 1.1 * s, 6), metal(0x2a2f3a, 0.4), [0, 0.55 * s, 0])); g.position.set(x, 0, z); g.rotation.y = this.rand() * 6; o = g; }
+        if (kind === 'gear') { const gg = new THREE.Group(); gg.add(M(new THREE.TorusGeometry(1.1 * s, 0.22 * s, 8, 18), brass())); for (let k = 0; k < 6; k++) { const ka = (k / 6) * Math.PI * 2; gg.add(M(new THREE.BoxGeometry(0.24 * s, 0.34 * s, 0.2 * s), brass(), [Math.cos(ka) * 1.3 * s, Math.sin(ka) * 1.3 * s, 0], [0, 0, ka])); } gg.position.set(0, 1.2 * s, 0); gg.rotation.set(0, this.rand() * 3, (this.rand() - 0.5) * 0.6); o = gg; }
+        else if (kind === 'pillar') { const gg = new THREE.Group(); gg.add(M(new THREE.CylinderGeometry(0.32 * s, 0.32 * s, 3.4 * s, 10), metal(0x3a2f1a, 0.45), [0, 1.7 * s, 0]), M(new THREE.TorusGeometry(0.42 * s, 0.1 * s, 8, 14), brass(), [0, 3.3 * s, 0], [Math.PI / 2, 0, 0])); o = gg; }
+        else { const gg = new THREE.Group(); gg.add(M(new THREE.CylinderGeometry(0.7 * s, 0.7 * s, 0.24 * s, 14), metal(0x2a2f3a, 0.4), [0, 1.1 * s, 0], [Math.PI / 2, 0, 0]), M(new THREE.CircleGeometry(0.55 * s, 20), mat(0xfff2c9, 0.7), [0, 1.1 * s, 0.14]), M(new THREE.BoxGeometry(0.06 * s, 0.5 * s, 0.04), mat(c.primaryColor, 1.2), [0, 1.25 * s, 0.16], [0, 0, 0.7]), M(new THREE.CylinderGeometry(0.1 * s, 0.1 * s, 1.1 * s, 6), metal(0x2a2f3a, 0.4), [0, 0.55 * s, 0])); gg.rotation.y = this.rand() * 6; o = gg; }
       } else if (st === 'monolith') {
-        if (i % 3 === 0) o = M(new THREE.BoxGeometry(1.2 * s, 5 * s, 1.2 * s), new THREE.MeshStandardMaterial({ map: runeTex, roughness: 0.85 }), [x, 2.5 * s, z], [0, this.rand() * 0.6, 0]);
-        else if (i % 3 === 1) { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.5 * s, 0.9 * s, 5.5 * s, 4), new THREE.MeshStandardMaterial({ color: 0x12041f, roughness: 0.85 }), [0, 2.75 * s, 0], [0, Math.PI / 4, 0]), M(new THREE.OctahedronGeometry(0.35 * s), mat(c.primaryColor, 1.2), [0, 5.8 * s, 0])); g.position.set(x, 0, z); o = g; }
-        else o = M(new THREE.BoxGeometry(0.9 * s, 0.9 * s, 0.9 * s), new THREE.MeshStandardMaterial({ map: runeTex, roughness: 0.85 }), [x, 0.45 * s, z], [0.3, this.rand() * 3, 0.2]);
+        if (kind === 'runeSlab') o = M(new THREE.BoxGeometry(1.2 * s, 5 * s, 1.2 * s), new THREE.MeshStandardMaterial({ map: runeTex, roughness: 0.85 }), [0, 2.5 * s, 0], [0, this.rand() * 0.6, 0]);
+        else if (kind === 'obelisk') { const gg = new THREE.Group(); gg.add(M(new THREE.CylinderGeometry(0.5 * s, 0.9 * s, 5.5 * s, 4), new THREE.MeshStandardMaterial({ color: 0x12041f, roughness: 0.85 }), [0, 2.75 * s, 0], [0, Math.PI / 4, 0]), M(new THREE.OctahedronGeometry(0.35 * s), mat(c.primaryColor, 1.2), [0, 5.8 * s, 0])); o = gg; }
+        else o = M(new THREE.BoxGeometry(0.9 * s, 0.9 * s, 0.9 * s), new THREE.MeshStandardMaterial({ map: runeTex, roughness: 0.85 }), [0, 0.45 * s, 0], [0.3, this.rand() * 3, 0.2]);
       } else { // void
-        if (i % 3 === 0) o = M(new THREE.OctahedronGeometry(0.9 * s), mat(i % 2 ? c.primaryColor : c.secondaryColor, 0.8), [x, 1 + this.rand() * 3, z]);
-        else if (i % 3 === 1) o = M(new THREE.BoxGeometry(1.6 * s, 2.2 * s, 0.06), new THREE.MeshStandardMaterial({ color: c.secondaryColor, emissive: c.secondaryColor, emissiveIntensity: 0.35, roughness: 0.4, metalness: 0.5, transparent: true, opacity: 0.85 }), [x, 1.6 * s, z], [0, this.rand() * 6, 0]);
-        else { const g = new THREE.Group(); g.add(M(new THREE.CylinderGeometry(0.06 * s, 0.1 * s, 1.4 * s, 6), metal(0x2a2f3a, 0.4), [0, 0.7 * s, 0]), M(new THREE.SphereGeometry(0.4 * s, 12, 10), mat(c.primaryColor, 1.1), [0, 1.7 * s, 0])); g.position.set(x, 0, z); o = g; }
+        if (kind === 'shard') o = M(new THREE.OctahedronGeometry(0.9 * s), mat(this.rand() < 0.5 ? c.primaryColor : c.secondaryColor, 0.8), [0, 1 + this.rand() * 3, 0]);
+        else if (kind === 'panel') o = M(new THREE.BoxGeometry(1.6 * s, 2.2 * s, 0.06), new THREE.MeshStandardMaterial({ color: c.secondaryColor, emissive: c.secondaryColor, emissiveIntensity: 0.35, roughness: 0.4, metalness: 0.5, transparent: true, opacity: 0.85 }), [0, 1.6 * s, 0], [0, this.rand() * 6, 0]);
+        else { const gg = new THREE.Group(); gg.add(M(new THREE.CylinderGeometry(0.06 * s, 0.1 * s, 1.4 * s, 6), metal(0x2a2f3a, 0.4), [0, 0.7 * s, 0]), M(new THREE.SphereGeometry(0.4 * s, 12, 10), mat(c.primaryColor, 1.1), [0, 1.7 * s, 0])); o = gg; }
       }
-      this.scene.add(shadowed(o));
+      return o;
+    };
+    // Zone rosters: what each zone is made of, per style. Same layout, native props.
+    const ZONES = {
+      burrow: { grove: ['mushroom', 'mushroom', 'mushroom', 'mushroom', 'mushroom', 'mushroom', 'mushroom', 'stalagmite', 'stalagmite'], court: ['stalagmite', 'stalagmite', 'stalagmite', 'stalagmite', 'stalagmite', 'crystal', 'crystal'], garden: ['card', 'card', 'card', 'card', 'card', 'card', 'crystal'], hollow: ['crystal', 'crystal', 'crystal', 'crystal', 'crystal', 'crystal', 'mushroom', 'mushroom'], accent: ['stalagmite', 'mushroom', 'crystal', 'card'], mid: ['mushroom', 'crystal', 'mushroom'] },
+      clockwork: { grove: ['gear', 'gear', 'gear', 'gear', 'gear', 'gear', 'pillar'], court: ['pillar', 'pillar', 'pillar', 'pillar', 'pillar', 'gear', 'gear'], garden: ['clock', 'clock', 'clock', 'clock', 'clock', 'clock', 'pillar'], hollow: ['gear', 'gear', 'gear', 'pillar', 'pillar', 'clock', 'clock'], accent: ['gear', 'pillar', 'clock', 'gear'], mid: ['clock', 'gear', 'pillar'] },
+      monolith: { grove: ['runeCube', 'runeCube', 'runeCube', 'runeCube', 'runeCube', 'obelisk'], court: ['runeSlab', 'runeSlab', 'runeSlab', 'runeSlab', 'runeSlab', 'obelisk'], garden: ['obelisk', 'obelisk', 'obelisk', 'obelisk', 'obelisk', 'runeSlab'], hollow: ['obelisk', 'obelisk', 'runeCube', 'runeCube', 'runeCube', 'runeCube'], accent: ['runeSlab', 'obelisk', 'runeCube', 'obelisk'], mid: ['runeCube', 'obelisk', 'runeCube'] },
+      void: { grove: ['orb', 'orb', 'orb', 'orb', 'orb', 'shard'], court: ['panel', 'panel', 'panel', 'panel', 'panel', 'orb'], garden: ['shard', 'shard', 'shard', 'shard', 'shard', 'panel'], hollow: ['shard', 'shard', 'orb', 'orb', 'panel', 'panel'], accent: ['shard', 'panel', 'orb', 'shard'], mid: ['orb', 'shard', 'panel'] },
+    };
+    const zk = ZONES[st] || ZONES.burrow;
+    const place = (o, x, z) => { if (!o || !clearOfSpawn(x, z)) return; o.position.x = x; o.position.z = z; this.scene.add(shadowed(o)); };
+    const cluster = (cx, cz, kinds, spread, sMin, sMax) => { kinds.forEach((kind) => { const a = this.rand() * Math.PI * 2, r = Math.sqrt(this.rand()) * spread, s = sMin + this.rand() * (sMax - sMin); place(makeProp(kind, s), cx + Math.cos(a) * r, cz + Math.sin(a) * r); }); };
+    // Arc of props on the far side of a zone, curving around it and facing the plaza.
+    const arc = (cx, cz, rad, centreA, kinds, sMin, sMax) => { kinds.forEach((kind, i) => { const t = kinds.length === 1 ? 0.5 : i / (kinds.length - 1); const a = centreA - 0.9 + 1.8 * t; const s = sMin + this.rand() * (sMax - sMin); const o = makeProp(kind, s); if (o) { o.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a)); place(o, cx + Math.cos(a) * rad, cz + Math.sin(a) * rad); } }); };
+    cluster(grove.x, grove.z, zk.grove, 4.5, 0.8, 2.0); // mushroom grove (burrow) / gear pile / cube cluster / orb cluster
+    arc(court.x, court.z, 4.5, court.a, zk.court, 0.8, 1.6); // pillar court: colonnade arc
+    arc(garden.x, garden.z, 5, garden.a, zk.garden, 0.9, 1.6); // card gallery: floating cards in an arc
+    cluster(hollow.x, hollow.z, zk.hollow, 3.5, 0.8, 1.8); // crystal hollow
+    place(makeProp(gateKind, 1.8), -4.5, 6.5); place(makeProp(gateKind, 1.8), 4.5, 6.5); // gate pillars
+    [0, 30, 150, 180, 210, 270, 300, 330].forEach((deg, i) => { const a = (deg * Math.PI) / 180; place(makeProp(zk.accent[i % zk.accent.length], 0.9 + this.rand() * 0.9), Math.cos(a) * (R - 2.5), Math.sin(a) * (R - 2.5)); }); // sparse outer accents, clear of the spawn sector
+    [0, 180, 270].forEach((deg, i) => { const a = (deg * Math.PI) / 180; place(makeProp(zk.mid[i % zk.mid.length], 0.9 + this.rand() * 0.7), Math.cos(a) * R * 0.35, Math.sin(a) * R * 0.35); }); // mid-ring singles between the paths
+    // ---- Code rain: strings of falling code far beyond the walls, seen through
+    // the fog. One shared canvas texture on 12 distant planes; the tick scrolls
+    // the texture offset so the glyphs fall. Additive, dim, cheap (12 draw calls).
+    const rainTex = makeCodeRainTexture(); rainTex.repeat.set(1, 2);
+    const rainMat = new THREE.MeshBasicMaterial({ map: rainTex, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    this.codeRainTex = rainTex;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + this.rand() * 0.3, r = R + 9 + this.rand() * 5;
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(5 + this.rand() * 4, 13 + this.rand() * 4), rainMat);
+      p.position.set(Math.cos(a) * r, 6.5, Math.sin(a) * r); p.lookAt(0, 6.5, 0); this.scene.add(p);
     }
     // Dust motes: slow-drifting atmosphere so the air has depth.
     const dn = 180, dp = new Float32Array(dn * 3);
@@ -171,13 +260,33 @@ export class QuestScene {
     const stone = new THREE.MeshStandardMaterial({ color: 0x1a0f22, roughness: 0.85, metalness: 0.2 });
     const base = new THREE.Mesh(new THREE.CylinderGeometry(3, 3.4, 0.5, 28), stone); base.position.y = 0.25; base.receiveShadow = true; base.castShadow = true; this.cart.add(base);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(3, 0.08, 8, 40), mat(c.secondaryColor, 1.1)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.52; this.cart.add(rim);
-    const parts = buildCartParts(c.cartParts, c.primaryColor, c.secondaryColor); parts.scale.setScalar(1.5); parts.position.y = 2.1; this.cart.add(parts);
+    const parts = buildCartParts(c.cartParts, c.primaryColor, c.secondaryColor, { baseCart: true }); parts.scale.setScalar(1.5); // Wheels sit on the platform: wheel line local y=-1.4, radius 0.42, x1.5 -> centre 1.13, base 0.5 (platform top).
+    parts.position.y = 3.23; this.cart.add(parts);
     const post = M(new THREE.CylinderGeometry(0.06, 0.06, 7, 6), new THREE.MeshBasicMaterial({ color: c.secondaryColor, transparent: true, opacity: 0.35 }), [0, 3.5, 0]); this.cart.add(post);
   }
   _buildProps() {
     const c = this.cfg, R = c.area.radius, P = c.primaryColor, Q = c.secondaryColor; this.props = [];
+    // Quest items must stay clear of the spawn + the camera's initial sight
+    // line, or a scaled-up item + its 30u beam fills the first screen.
+    const spawnX = 0, spawnZ = R * 0.55;
+    const clearSpot = (x, z) => Math.hypot(x - spawnX, z - spawnZ) >= 10 && !(Math.abs(x) < 4 && z > 0 && z < spawnZ);
+    const fixSpot = (x, z) => {
+      if (clearSpot(x, z)) return { x, z };
+      let dx = x - spawnX, dz = z - spawnZ, d = Math.hypot(dx, dz) || 1;
+      let nx = spawnX + (dx / d) * 10, nz = spawnZ + (dz / d) * 10;
+      if (Math.abs(nx) < 4 && nz > 0 && nz < spawnZ) nx = nx < 0 ? -4.5 : 4.5;
+      return { x: nx, z: nz };
+    };
     c.objectives.forEach((o, oi) => {
-      const n = o.type === 'collect' ? o.count || 1 : 1, spots = (o.at && o.at.length ? o.at.map(([x, z]) => ({ x, z })) : placeAround(n, R, this.rand, 8));
+      const n = o.type === 'collect' ? o.count || 1 : 1;
+      let spots = (o.at && o.at.length ? o.at.map(([x, z]) => ({ x, z })) : placeAround(n, R, this.rand, 8));
+      // Re-roll random spots that land on the spawn view; nudge explicit ones.
+      spots = spots.map((s) => {
+        if (clearSpot(s.x, s.z)) return s;
+        if (o.at && o.at.length) return fixSpot(s.x, s.z);
+        for (let t = 0; t < 8; t++) { const [r] = placeAround(1, R, this.rand, 8); if (clearSpot(r.x, r.z)) return r; }
+        return fixSpot(s.x, s.z);
+      });
       for (let k = 0; k < n; k++) {
         const s = spots[k % spots.length]; let obj, r = 3.0;
         if (o.type === 'collect') { const it = o.item || {}; obj = it.build ? it.build(P, Q) : (ITEMS[it.shape || 'gem'] || ITEMS.gem)(P, Q); obj.position.set(s.x, 1.6, s.z); }
@@ -277,6 +386,7 @@ export class QuestScene {
       const look = this.focusUntil && now < this.focusUntil ? this.focusPos : this.pos.clone().add(new THREE.Vector3(0, 1.6, 0)); this._look = this._look || look.clone(); this._look.lerp(look, 1 - Math.exp(-5 * dt)); this.camera.lookAt(this._look);
       this.glow.position.set(this.pos.x, 4, this.pos.z); this.audio.updateListener(this.camera);
       if (this.dust) this.dust.rotation.y += dt * 0.01;
+      if (this.codeRainTex) this.codeRainTex.offset.y += dt * 0.035; // code rain falls
       this.lastState += dt; if (this.lastState >= 0.1) { this.lastState = 0; this._emitState(); }
       this.fx.render();
     };

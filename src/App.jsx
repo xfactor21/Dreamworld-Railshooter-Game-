@@ -657,7 +657,7 @@ export default function App() {
             {save && !confirmNew && (save.completed
               ? <button onClick={() => startWithTransition(() => beginStory(null))} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">STORY COMPLETE • PLAY AGAIN</button>
               : <button onClick={() => startWithTransition(() => beginStory(save))} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">CONTINUE • NIGHT {save.night + 1}</button>)}
-            <button onClick={() => setScreen('settings')} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>ENGINE SETTINGS</span></button>
+            <button onClick={() => setScreen('settings')} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>SETTINGS</span></button>
           </div>
           <div className="text-center space-y-2">
             {openMirrors.length === 0 ? (
@@ -673,11 +673,12 @@ export default function App() {
       )}
 
       {screen === 'settings' && (
-        <div className="relative z-10 flex flex-col justify-between h-full px-6 py-8 bg-[#05020a] max-w-md mx-auto">
-          <div className="space-y-6">
-            <div className="flex items-center gap-4"><button onClick={() => setScreen('landing')} className="p-2.5 rounded-xl bg-[#140824] border border-[#00f3ff]/30 text-[#00f3ff]"><ArrowLeft className="w-5 h-5" /></button><h2 className="text-xl font-black tracking-wider">CONTROL & ENGINE SETTINGS</h2></div>
-            <p className="text-[11px] text-gray-500 tracking-widest -mt-3">xFactor in Dreamworld v{BUILD} • Omni3D engine {ENGINE_VERSION}</p>
-            <div className="p-5 rounded-2xl bg-[#0e051a] border border-[#ff007f]/30 space-y-4">
+        <div className="relative z-10 flex flex-col gap-6 h-full px-6 py-8 bg-[#05020a] max-w-md mx-auto overflow-y-auto">
+          <div className="sticky top-0 z-10 -mx-6 px-6 pt-2 pb-3 bg-[#05020a] shrink-0 space-y-2">
+            <div className="flex items-center gap-4"><button onClick={() => setScreen('landing')} className="p-2.5 rounded-xl bg-[#140824] border border-[#00f3ff]/30 text-[#00f3ff]"><ArrowLeft className="w-5 h-5" /></button><h2 className="text-xl font-black tracking-wider">SETTINGS</h2></div>
+            <p className="text-[11px] text-gray-500 tracking-widest">xFactor in Dreamworld v{BUILD} • Omni3D engine {ENGINE_VERSION}</p>
+          </div>
+            <div className="p-5 shrink-0 rounded-2xl bg-[#0e051a] border border-[#ff007f]/30 space-y-4">
               <h3 className="text-xs font-extrabold text-[#ff007f] uppercase tracking-widest">Camera Controls</h3>
               <div className="grid grid-cols-2 gap-2">
                 {[['cinematic', 'CINEMATIC', 'Camera is directed. You steer the reticle — drag to peek left / right.'], ['manual', 'MANUAL', 'You turn the camera yourself (360°).']].map(([id, label, sub]) => (
@@ -703,13 +704,12 @@ export default function App() {
                 <input type="range" min="0.25" max="2.5" step="0.05" value={settings.sensitivity} onChange={(e) => setSettings({ ...settings, sensitivity: parseFloat(e.target.value) })} className="w-full accent-[#00f3ff]" />
               </div>
             </div>
-          </div>
-          <div className="p-5 rounded-2xl bg-[#0e051a] border border-[#00f3ff]/30 space-y-2">
+          <div className="p-5 shrink-0 rounded-2xl bg-[#0e051a] border border-[#00f3ff]/30 space-y-2">
             <h3 className="text-xs font-extrabold text-[#00f3ff] uppercase tracking-widest">100% Mode — promos & testing</h3>
             <p className="text-[11px] text-gray-400">Unlocks all 4 levels (Mirror Hub), every weapon tier and every upgrade — no replaying to reach anything. For promo videos and testing. Turning it off keeps what was unlocked.</p>
             <button onClick={() => setHundred(!(save && save.hundred))} className={`w-full py-3.5 rounded-xl font-black tracking-widest active:scale-95 ${save && save.hundred ? 'bg-[#00f3ff] text-black' : 'bg-[#130724] border border-[#00f3ff]/50 text-[#00f3ff]'}`}>{save && save.hundred ? '✓ 100% MODE: ON — TAP TO TURN OFF' : '100% MODE: OFF — TAP TO UNLOCK EVERYTHING'}</button>
           </div>
-          <button onClick={() => setScreen('landing')} className="w-full py-4 rounded-2xl bg-[#ff007f] text-white font-black tracking-widest">SAVE & RETURN</button>
+          <button onClick={() => setScreen('landing')} className="w-full shrink-0 py-4 rounded-2xl bg-[#ff007f] text-white font-black tracking-widest">SAVE & RETURN</button>
         </div>
       )}
 

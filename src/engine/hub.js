@@ -100,22 +100,75 @@ export class MirrorHub {
     this.pos = new THREE.Vector3(0, 2.3, 9);
     this.yaw = this.tYaw = 0; this.pitch = this.tPitch = 0;
     this.move = { x: 0, y: 0 }; this.keys = {}; this.walkTarget = null; this.sucked = null; this.bob = 0; this.done = false; this.lastPrompt = '';
-    // P4: persistent third-person character — hooded silhouette with glowing X visor.
+    // P4: persistent third-person character — proper chibi Ego, the real Ego
+    // from gameplay (NOT the old hooded silhouette with a flat pink visor bar):
+    // big round head, pink/black horizontally striped beanie, two glowing pink
+    // X eyes, small dark body with pink-striped arms/legs and a pink X on the
+    // chest. Short and squat. Front is local +Z. Readable from behind too:
+    // the beanie bands and limb stripes wrap all the way round, and the back
+    // carries a smaller pink X mirroring the chest.
     this.char = new THREE.Group();
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.55, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45 }));
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.5, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45 }));
     shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02;
-    const robe = new THREE.MeshStandardMaterial({ color: 0x2b1746, emissive: 0x180a2e, emissiveIntensity: 0.5, roughness: 0.85, metalness: 0.1 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.9, 8, 16), robe);
-    body.position.y = 1.05;
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 16), robe);
-    hood.position.y = 1.85; hood.scale.set(1, 1.15, 1);
-    const visor = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.12), new THREE.MeshBasicMaterial({ color: 0xff007f }));
-    visor.position.set(0, 1.82, 0.32);
-    // Pink stripe down the back of the robe — from behind (the camera's side) the
-    // character was a featureless dark blob.
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.06), new THREE.MeshBasicMaterial({ color: 0xff007f }));
-    stripe.position.set(0, 1.05, -0.44);
-    this.char.add(shadow, body, hood, visor, stripe);
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1b1226, emissive: 0x0d0618, emissiveIntensity: 0.6, roughness: 0.8, metalness: 0.1 });
+    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xff007f, emissive: 0xff007f, emissiveIntensity: 1.4, roughness: 0.4 });
+    const blackMat = new THREE.MeshStandardMaterial({ color: 0x0a0a10, roughness: 0.9, metalness: 0.05 });
+    const pinkGlow = new THREE.MeshBasicMaterial({ color: 0xff007f });
+    // One glowing pink X from two crossed thin bars.
+    const makeX = (w, t) => {
+      const g = new THREE.Group();
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(w, t, 0.02), pinkGlow); b1.rotation.z = Math.PI / 4;
+      const b2 = new THREE.Mesh(new THREE.BoxGeometry(w, t, 0.02), pinkGlow); b2.rotation.z = -Math.PI / 4;
+      g.add(b1, b2); return g;
+    };
+    const charParts = [shadow];
+    // Legs: short dark capsules, each with a pink ring stripe, plus dark shoes.
+    for (const sx of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.14, 6, 12), dark);
+      leg.position.set(sx * 0.14, 0.22, 0); charParts.push(leg);
+      const legStripe = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.022, 8, 20), pinkMat);
+      legStripe.rotation.x = Math.PI / 2; legStripe.position.set(sx * 0.14, 0.24, 0); charParts.push(legStripe);
+      const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), dark);
+      shoe.scale.set(1, 0.6, 1.35); shoe.position.set(sx * 0.14, 0.07, 0.04); charParts.push(shoe);
+    }
+    // Torso: small squashed dark sphere (compact chibi body, not a tall capsule).
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 16), dark);
+    torso.scale.set(1.05, 0.88, 0.85); torso.position.y = 0.6; charParts.push(torso);
+    // Pink X on the chest (front) and a smaller one on the back.
+    const chestX = makeX(0.24, 0.05); chestX.position.set(0, 0.62, 0.29); charParts.push(chestX);
+    const backX = makeX(0.2, 0.045); backX.position.set(0, 0.62, -0.29); backX.rotation.y = Math.PI; charParts.push(backX);
+    // Arms: short dark capsules tilted slightly outward, each with a pink ring stripe.
+    for (const sx of [-1, 1]) {
+      const arm = new THREE.Group(); arm.position.set(sx * 0.36, 0.62, 0); arm.rotation.z = sx * -0.18;
+      const limb = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.16, 6, 12), dark); arm.add(limb);
+      const armStripe = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.02, 8, 20), pinkMat);
+      armStripe.rotation.x = Math.PI / 2; armStripe.position.y = -0.02; arm.add(armStripe);
+      charParts.push(arm);
+    }
+    // Head: big round dark sphere.
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 18), dark);
+    head.position.y = 1.12; charParts.push(head);
+    // Beanie: alternating pink/black horizontal bands following the head's
+    // curve, pink brim ring at the bottom, pink dome cap on top.
+    const beanieBands = [
+      [1.18, 0.4, 0.425, pinkMat], [1.28, 0.36, 0.4, blackMat],
+      [1.38, 0.3, 0.36, pinkMat], [1.47, 0.235, 0.3, blackMat],
+    ];
+    for (const [y, rTop, rBottom, mat] of beanieBands) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBottom, 0.11, 24), mat);
+      band.position.y = y; charParts.push(band);
+    }
+    const brim = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.035, 10, 24), pinkMat);
+    brim.rotation.x = Math.PI / 2; brim.position.y = 1.14; charParts.push(brim);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.235, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), pinkMat);
+    cap.scale.y = 0.55; cap.position.y = 1.5; charParts.push(cap);
+    // Two glowing pink X eyes on the face (real crossed-bar X's, not a visor bar),
+    // tilted slightly to hug the curve of the head.
+    for (const sx of [-1, 1]) {
+      const eye = makeX(0.17, 0.04);
+      eye.position.set(sx * 0.16, 1.13, 0.38); eye.rotation.y = sx * 0.35; charParts.push(eye);
+    }
+    this.char.add(...charParts);
     this.char.position.set(this.pos.x, 0, this.pos.z);
     sc.add(this.char);
     this._bind(); this._loop();

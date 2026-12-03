@@ -10,18 +10,139 @@ const M = (geo, m, p = [0, 0, 0], r = [0, 0, 0]) => { const x = new THREE.Mesh(g
 const G = (...k) => { const g = new THREE.Group(); if (k.length) g.add(...k); return g; };
 const B = THREE.BoxGeometry, C = THREE.CylinderGeometry, T = THREE.TorusGeometry, K = THREE.ConeGeometry;
 const S = (r) => new THREE.SphereGeometry(r, 14, 12);
+// Shared geometry cache (Burrow Floor builds): a build runs per spawn (live
+// enemies + decoys), so reusing geometry keeps the visual upgrade near-free.
+// Materials stay fresh per mesh — _spawnDecoys dims emissiveIntensity per
+// material, and shared materials would compound-dim across instances.
+const _geo = new Map();
+const cg = (key, make) => { let g = _geo.get(key); if (!g) { g = make(); _geo.set(key, g); } return g; };
+const gB = (w, h, d) => cg(`b${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d));
+const gS = (r, w = 14, h = 12) => cg(`s${r}|${w}|${h}`, () => new THREE.SphereGeometry(r, w, h));
+const gC = (rt, rb, h, s = 12) => cg(`c${rt}|${rb}|${h}|${s}`, () => new THREE.CylinderGeometry(rt, rb, h, s));
+const gK = (r, h, s = 10) => cg(`k${r}|${h}|${s}`, () => new THREE.ConeGeometry(r, h, s));
+const gT = (r, t, rs = 8, ts = 20, arc = Math.PI * 2) => cg(`t${r}|${t}|${rs}|${ts}|${arc}`, () => new THREE.TorusGeometry(r, t, rs, ts, arc));
 const tx = {}; const card = () => (tx.card ||= TextureFactory.createPlayingCard('#ff0055'));
 const spike = (g, dir, len, m) => { const s = M(new K(0.28, len, 6), m); s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); s.position.copy(dir).multiplyScalar(1.8 + len / 2); g.add(s); };
 
 export const ENEMY_DEFS = {
   1: { // Burrow Floor
     grunts: [
-      { name: 'CARD KNIGHT', kind: 'shooter', face: true, build: (P, Q) => G(M(new B(1.9, 2.9, 0.28), new THREE.MeshStandardMaterial({ map: card(), roughness: 0.3 })), M(S(0.65), mat(Q, 0.6), [0, 2.1, 0]), M(new C(0.06, 0.06, 4.4), dark(0xcccccc), [1.5, 0.2, 0.2]), M(new K(0.3, 0.9, 8), mat(P, 0.9), [1.5, 2.6, 0.2])) },
-      { name: 'MAD TEAPOT', kind: 'diver', build: (P, Q) => G(M(S(1.3), mat(P, 0.5)), M(new C(0.2, 0.45, 1.5), mat(Q, 0.6), [1.5, 0.4, 0], [0, 0, -0.9]), M(new T(0.65, 0.14, 8, 16), mat(Q, 0.6), [-1.4, 0.1, 0]), M(new K(0.4, 0.6, 10), mat(0xffffff, 0.8), [0, 1.5, 0])) },
-      { name: 'GRIN WATCHER', kind: 'sniper', face: true, build: (P, Q) => G(M(new T(1.8, 0.28, 8, 24, Math.PI), mat(Q, 0.9), [0, -0.3, 0], [0, 0, Math.PI]), M(S(0.38), mat(0xffffff, 1), [-0.8, 0.9, 0]), M(S(0.38), mat(0xffffff, 1), [0.8, 0.9, 0]), M(new B(0.3, 0.3, 2.8), dark(), [0, 0.3, 1.4])) },
-      { name: 'ROOK GUARD', kind: 'tank', build: (P, Q) => { const g = G(M(new C(1.5, 1.8, 3.2, 10), dark(0x2a0b3f)), M(new C(1.8, 1.8, 0.4, 10), mat(P, 0.7), [0, 1.7, 0])); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; g.add(M(new B(0.6, 0.8, 0.6), mat(Q, 0.6), [Math.cos(a) * 1.3, 2.2, Math.sin(a) * 1.3])); } return g; } },
+      { name: 'CARD KNIGHT', kind: 'shooter', face: true, build: (P, Q) => {
+        const g = G();
+        // Mounted playing-card cuirass: the card face is the breastplate,
+        // backed by a dark plate so it reads as armor, not a floating slab.
+        g.add(M(gB(2.1, 3.1, 0.14), dark(0x1a0b26), [0, 0, -0.08]));
+        g.add(M(gB(1.9, 2.9, 0.28), new THREE.MeshStandardMaterial({ map: card(), roughness: 0.3 })));
+        // Helm: dark steel dome, glowing cyan visor slit, pink plume.
+        g.add(M(gS(0.55), dark(0x241028), [0, 2.1, 0]));
+        g.add(M(gB(0.5, 0.09, 0.06), mat(Q, 1.4), [0, 2.12, 0.52]));
+        g.add(M(gK(0.26, 0.9, 8), mat(P, 0.9), [0, 2.95, 0]));
+        // Pauldrons.
+        g.add(M(gS(0.5), mat(P, 0.55), [-1.2, 1.35, 0]));
+        g.add(M(gS(0.5), mat(P, 0.55), [1.2, 1.35, 0]));
+        // Lance: long shaft, crossguard, glowing pink tip.
+        g.add(M(gC(0.06, 0.06, 4.6, 8), dark(0xcccccc), [1.55, 0.3, 0.1]));
+        g.add(M(gB(0.7, 0.12, 0.12), mat(Q, 0.9), [1.55, 2.0, 0.1]));
+        g.add(M(gK(0.3, 0.9, 8), mat(P, 1.0), [1.55, 2.95, 0.1]));
+        // Flared armor skirt + boots.
+        g.add(M(gC(0.95, 1.35, 0.9, 4), dark(0x2a0b3f), [0, -1.85, 0], [0, Math.PI / 4, 0]));
+        g.add(M(gB(0.45, 0.35, 0.7), dark(), [-0.5, -2.4, 0.1]));
+        g.add(M(gB(0.45, 0.35, 0.7), dark(), [0.5, -2.4, 0.1]));
+        return g;
+      } },
+      { name: 'MAD TEAPOT', kind: 'diver', build: (P, Q) => {
+        const g = G();
+        // Squashed round body, cyan band, lid + knob.
+        const body = M(gS(1.3), mat(P, 0.5)); body.scale.y = 0.82; g.add(body);
+        g.add(M(gT(1.28, 0.09, 8, 24), mat(Q, 0.9), [0, -0.1, 0], [Math.PI / 2, 0, 0]));
+        const lid = M(gS(0.72), mat(Q, 0.55)); lid.scale.y = 0.5; lid.position.set(0, 1.12, 0); g.add(lid);
+        g.add(M(gS(0.26), mat(0xffffff, 1.0), [0, 1.5, 0]));
+        // Spout: two angled segments + flared tip, pouring forward.
+        g.add(M(gC(0.22, 0.34, 1.1, 10), mat(P, 0.55), [1.35, 0.35, 0], [0, 0, -0.9]));
+        g.add(M(gC(0.16, 0.22, 0.9, 10), mat(Q, 0.7), [1.85, 0.95, 0], [0, 0, -0.45]));
+        g.add(M(gK(0.3, 0.5, 10), mat(P, 0.9), [2.05, 1.35, 0], [0, 0, -0.45]));
+        // Handle: loop on the far side.
+        g.add(M(gT(0.65, 0.14, 8, 16), mat(Q, 0.6), [-1.45, 0.1, 0]));
+        // Mad face: glowing white eyes, pink pupils, angry brow bars.
+        g.add(M(gS(0.17), mat(0xffffff, 1.2), [-0.45, 0.4, 1.12]));
+        g.add(M(gS(0.17), mat(0xffffff, 1.2), [0.45, 0.4, 1.12]));
+        g.add(M(gS(0.08), mat(P, 1.4), [-0.45, 0.4, 1.26]));
+        g.add(M(gS(0.08), mat(P, 1.4), [0.45, 0.4, 1.26]));
+        g.add(M(gB(0.4, 0.09, 0.06), dark(), [-0.45, 0.62, 1.0], [0, 0, 0.35]));
+        g.add(M(gB(0.4, 0.09, 0.06), dark(), [0.45, 0.62, 1.0], [0, 0, -0.35]));
+        // Hover ring: the little pot floats on a pink glow ring.
+        g.add(M(gT(0.9, 0.08, 8, 24), mat(P, 1.1), [0, -1.25, 0], [Math.PI / 2, 0, 0]));
+        return g;
+      } },
+      { name: 'GRIN WATCHER', kind: 'sniper', face: true, build: (P, Q) => {
+        const g = G();
+        // Hood: dark cone behind the grin so the face reads as a hooded watcher.
+        g.add(M(gK(1.3, 2.6, 12), dark(0x1a0b26), [0, 0.6, -0.9], [-0.35, 0, 0]));
+        // The grin: a wide crescent, now toothy (teeth studded on the arc).
+        g.add(M(gT(1.8, 0.3, 8, 24, Math.PI), mat(Q, 0.9), [0, -0.3, 0], [0, 0, Math.PI]));
+        for (let i = 0; i < 5; i++) {
+          const a = Math.PI + (i + 0.5) / 5 * Math.PI;
+          g.add(M(gB(0.3, 0.32, 0.1), mat(0xffffff, 1.0), [Math.cos(a) * 1.8, -0.3 + Math.sin(a) * 1.8, 0.3], [0, 0, a - Math.PI / 2]));
+        }
+        // Eyes: white orbs with pink pupils, watching you.
+        g.add(M(gS(0.38), mat(0xffffff, 1.0), [-0.8, 0.9, 0]));
+        g.add(M(gS(0.38), mat(0xffffff, 1.0), [0.8, 0.9, 0]));
+        g.add(M(gS(0.16), mat(P, 1.5), [-0.8, 0.9, 0.3]));
+        g.add(M(gS(0.16), mat(P, 1.5), [0.8, 0.9, 0.3]));
+        // Sniper rifle: long barrel, scope, glowing muzzle.
+        g.add(M(gC(0.13, 0.13, 3.4, 10), dark(0xcccccc), [0, 0.3, 1.6], [Math.PI / 2, 0, 0]));
+        g.add(M(gB(0.34, 0.22, 0.7), dark(0x2a0b3f), [0, 0.55, 1.2]));
+        g.add(M(gS(0.2), mat(P, 1.4), [0, 0.3, 3.35]));
+        return g;
+      } },
+      { name: 'ROOK GUARD', kind: 'tank', build: (P, Q) => {
+        const g = G();
+        // Fortress base + stepped tower body.
+        g.add(M(gC(2.0, 2.25, 0.7, 10), dark(0x1a0b26), [0, -1.75, 0]));
+        g.add(M(gC(1.5, 1.8, 3.2, 10), dark(0x2a0b3f), [0, 0, 0]));
+        // Glowing stone bands top and bottom of the tower.
+        g.add(M(gT(1.72, 0.09, 8, 20), mat(P, 0.9), [0, 1.35, 0], [Math.PI / 2, 0, 0]));
+        g.add(M(gT(1.85, 0.09, 8, 20), mat(Q, 0.8), [0, -1.35, 0], [Math.PI / 2, 0, 0]));
+        // Crenellated crown: pink cap + glowing tips on each merlon.
+        g.add(M(gC(1.8, 1.8, 0.4, 10), mat(P, 0.7), [0, 1.7, 0]));
+        for (let i = 0; i < 5; i++) {
+          const a = i / 5 * Math.PI * 2;
+          g.add(M(gB(0.6, 0.8, 0.6), mat(Q, 0.6), [Math.cos(a) * 1.3, 2.2, Math.sin(a) * 1.3]));
+          g.add(M(gB(0.62, 0.14, 0.62), mat(P, 1.2), [Math.cos(a) * 1.3, 2.66, Math.sin(a) * 1.3]));
+        }
+        // Card shield on the chest + visor slit above it.
+        g.add(M(gB(1.4, 2.0, 0.22), new THREE.MeshStandardMaterial({ map: card(), roughness: 0.3 }), [0, 0.1, 1.62]));
+        g.add(M(gB(0.9, 0.1, 0.08), mat(Q, 1.4), [0, 1.25, 1.6]));
+        // Side buttresses.
+        g.add(M(gB(0.5, 2.4, 0.9), dark(0x1a0b26), [-1.95, -0.2, 0]));
+        g.add(M(gB(0.5, 2.4, 0.9), dark(0x1a0b26), [1.95, -0.2, 0]));
+        return g;
+      } },
     ],
-    boss: { name: "OBSIDIAN AUTOMATON", build: (P, Q) => { const g = G(M(new K(3.2, 5.2, 16), mat(P, 0.35), [0, -1.2, 0]), M(S(1.3), dark(0x2a0b3f), [0, 2.2, 0]), M(new T(1.2, 0.18, 8, 20), mat(Q, 0.9), [0, 3.6, 0], [Math.PI / 2, 0, 0]), M(new B(0.7, 3, 0.7), dark(), [-2.2, 1.2, 0]), M(new B(0.7, 3, 0.7), dark(), [2.2, 1.2, 0])); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; g.add(M(new K(0.3, 0.9, 6), mat(Q, 1), [Math.cos(a) * 1.2, 4.1, Math.sin(a) * 1.2])); } return g; } },
+    boss: { name: "OBSIDIAN AUTOMATON", build: (P, Q) => {
+      const g = G();
+      // Layered obsidian skirt with glowing rings.
+      g.add(M(gK(3.2, 5.2, 16), mat(P, 0.35), [0, -1.2, 0]));
+      g.add(M(gT(2.6, 0.1, 8, 28), mat(P, 1.0), [0, -2.4, 0], [Math.PI / 2, 0, 0]));
+      g.add(M(gT(2.0, 0.1, 8, 28), mat(Q, 0.9), [0, -0.6, 0], [Math.PI / 2, 0, 0]));
+      // Armored torso with a glowing power core in a cyan ring.
+      g.add(M(gC(1.9, 2.3, 2.2, 12), dark(0x2a0b3f), [0, 1.4, 0]));
+      g.add(M(gS(0.62), mat(P, 1.5), [0, 1.5, 1.9]));
+      g.add(M(gT(0.85, 0.09, 8, 20), mat(Q, 1.0), [0, 1.5, 1.9]));
+      // Pauldrons + arms ending in pink claws.
+      for (const s of [-1, 1]) {
+        g.add(M(gS(0.85), dark(0x1a0b26), [s * 2.3, 2.7, 0]));
+        g.add(M(gB(0.7, 3, 0.7), dark(), [s * 2.3, 1.2, 0]));
+        g.add(M(gK(0.35, 1.1, 8), mat(P, 1.0), [s * 2.3, -0.75, 0], [Math.PI, 0, 0]));
+      }
+      // Head: dark dome, white eyes, halo ring, crown of spikes.
+      g.add(M(gS(1.3), dark(0x2a0b3f), [0, 3.4, 0]));
+      g.add(M(gS(0.3), mat(0xffffff, 1.6), [-0.5, 3.55, 1.05]));
+      g.add(M(gS(0.3), mat(0xffffff, 1.6), [0.5, 3.55, 1.05]));
+      g.add(M(gT(1.7, 0.16, 8, 24), mat(Q, 1.1), [0, 4.6, 0], [Math.PI / 2, 0, 0]));
+      for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; g.add(M(gK(0.3, 1.0, 6), mat(Q, 1), [Math.cos(a) * 1.2, 4.9, Math.sin(a) * 1.2])); }
+      return g;
+    } },
   },
   2: { // Neon Void
     grunts: [
