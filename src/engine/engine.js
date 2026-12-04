@@ -67,6 +67,8 @@ export function resolveConfig(c={}){
 export class Omni3DEngine {
   constructor(container,config,callbacks={}){
     this.container=container; this.cfg=resolveConfig(config); this.cb=callbacks; this.listeners={}; this.speedScale=1; this.shieldUntil=0; this.abilityState={}; this.paused=false; this.timeScale=1; this.plugins=[];
+    // Dev mode (testing only — see devmode.js): god / auto-play. Inert unless set.
+    this.dev={god:false,autoPlay:false,...(config.dev||{})}; this._devBossDps=0;
     this.audio=new SpatialAudioEngine(); this.clock=new THREE.Clock(); this.physics=new PhysicsWorld3D({gravity:-22,groundY:-15});
     this.recoilVel=new THREE.Vector3(); this.recoilPos=new THREE.Vector3();
     this.score=0; this.combo=1; this.maxHealth=this.cfg.rules.playerHealth; this.health=this.maxHealth; this.empCharge=100; this.kills=0; this.shotsFired=0; this.shotsHit=0; this.fps=60;
@@ -942,6 +944,8 @@ export class Omni3DEngine {
     this.enemies.forEach(e=>{ if(e!==except&&e.userData.alive&&e.userData.active&&e.position.distanceTo(pos)<r) this._damageEnemy(e,dmg); });
   }
   _playerHit(dmg,alertText,src){
+    // Dev mode: god mode — invincible on the rail.
+    if(this.dev&&this.dev.god) return;
     // Cinematic invulnerability: never die during the level intro or the
     // boss outro (the first enemies wake ~2.3s in, inside the intro window).
     if((this.intro&&this.intro.active)||this.outro) return;
@@ -969,6 +973,19 @@ export class Omni3DEngine {
   pause(){ this.paused=true; this._emit('pause'); }
   resume(){ this.paused=false; this._emit('resume'); }
   setTimeScale(s){ this.timeScale=Math.max(0,s); }
+  /** Dev mode (testing only — see devmode.js). All inert unless dev is on. */
+  setDevGod(on){ this.dev.god=!!on; }
+  setDevAutoPlay(on){
+    this.dev.autoPlay=!!on;
+    // Auto-play plays the level itself, so it implies god mode + auto-fire.
+    if(on){ this.dev.god=true; this.cfg.settings.autoFire=true; }
+  }
+  /** Dev: kill the boss now. Goes through the normal kill path, so the boss
+   * outro + results still run. Works even before the boss wakes. */
+  devKillBoss(){ if(this.boss&&this.boss.userData.alive) this._damageEnemy(this.boss,1e9); }
+  /** Dev: end the level now (win or lose) through the normal finish path. */
+  devFinish(won){ if(!this.finished) this._finish(!!won); }
+  devEnemyCount(){ return this.enemies.reduce((n,e)=>n+(e.userData.alive?1:0),0); }
   getState(){ const l=this.locomotion; return {score:this.score,combo:this.combo,health:this.health,maxHealth:this.maxHealth,empCharge:Math.floor(this.empCharge),kills:this.kills,shotsFired:this.shotsFired,shotsHit:this.shotsHit,progress:l?l.pathProgress:0,mode:l?l.mode:null,paused:this.paused}; }
   _finish(won){
     this.finished=true; const s={score:this.score,kills:this.kills,shotsFired:this.shotsFired,shotsHit:this.shotsHit};
@@ -1009,7 +1026,8 @@ export class Omni3DEngine {
   /** Fires on its own when the reticle is over an enemy, hazard or incoming shot. */
   _autoFire(dt){
     const R=this._scheme().reticle(this), s=this.cfg.settings||{}; this.locked=false;
-    if(s.autoFire===false) return;
+    // Dev auto-play forces auto-fire even if the setting is off.
+    if(s.autoFire===false&&!(this.dev&&this.dev.autoPlay)) return;
     // Darkness: auto-shoot only targets what the player can see. The fog
     // runs from fogNear (~15u, fully clear) out to fogFar (~30u, fully
     // black), so enemies emerge from the darkness at the fogFar edge. Auto-
@@ -1098,6 +1116,7 @@ export class Omni3DEngine {
       score:this.score,combo:this.combo,health:this.health,maxHealth:this.maxHealth,empCharge:Math.floor(this.empCharge),kills:this.kills,
       shotsFired:this.shotsFired,shotsHit:this.shotsHit,fps:this.fps,mode:loc?loc.mode:'RAIL_SPLINE',
       progressPct:Math.min(100,Math.floor((loc?loc.pathProgress:0)*100)),combatAlert:alertText,damageFlash,
+      enemiesAlive:this.devEnemyCount(),
       hint:h?{dyaw:h.dyaw,dpitch:h.dpitch,dist:h.dist,on:h.on,name:h.name}:null,
       hitDir:(this.lastHit&&performance.now()/1000-this.lastHit.t<1.4)?{...this._dirTo(this.lastHit.pos),age:performance.now()/1000-this.lastHit.t}:null,
       threats:this._threats(), reticle:this.reticle, abilities:this._abilityView(),
@@ -1135,6 +1154,12 @@ export class Omni3DEngine {
         else if(nearby.length===0&&pp>w.a+0.01) w.cleared=true;
         if(w.t>=w.timeout) w.cleared=true;
         break;
+      }
+      // Dev auto-play: stalled at the boss arena — wear the boss down so the
+      // level always completes on its own (8 damage per game-second).
+      if(this.dev.autoPlay&&this.boss.userData.alive&&pp>=this.cfg.bossRules.stallAt){
+        this._devBossDps=(this._devBossDps||0)+dt;
+        if(this._devBossDps>=1){ this._devBossDps=0; this._damageEnemy(this.boss,8); }
       }
 
       this._targetHint();
