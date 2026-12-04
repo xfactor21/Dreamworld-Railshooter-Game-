@@ -34,6 +34,21 @@ import n2i1 from '../assets/voice/cs-n2-intro-1.mp3.b64?raw';
 import n2i2 from '../assets/voice/cs-n2-intro-2.mp3.b64?raw';
 import n2o from '../assets/voice/n2-outro-1.mp3.b64?raw';
 import n3i1 from '../assets/voice/cs-n3-intro-1.mp3.b64?raw';
+// Chris's own voice, recorded Dec 4, 2026 (EGO lines 1-37, this file):
+// lines 1-10 REPLACE the Dec 2 takes above (same clip ids, new audio);
+// lines 11-16 are NEW (cs-n3-intro-2, n3-outro-1, cs-n4-intro-1/2,
+// cs-ending-1/3 — those lines were TTS/silent before); the prologue cart
+// line ("Alright, now let's see how this baby rides") is a NEW bonus clip
+// ('prologue-cart') for the hub prologue sequence. NOTE: line 37 ("It is
+// ugly. It rolls. It is mine.") was NOT in the Dec 4 recording, so
+// 'n1-done-1' keeps the Dec 2 TTS Ego clip until he records it.
+import n3i2 from '../assets/voice/cs-n3-intro-2.mp3.b64?raw';
+import n3o from '../assets/voice/n3-outro-1.mp3.b64?raw';
+import n4i1 from '../assets/voice/cs-n4-intro-1.mp3.b64?raw';
+import n4i2 from '../assets/voice/cs-n4-intro-2.mp3.b64?raw';
+import end1 from '../assets/voice/cs-ending-1.mp3.b64?raw';
+import end3 from '../assets/voice/cs-ending-3.mp3.b64?raw';
+import prologueCart from '../assets/voice/prologue-cart.mp3.b64?raw';
 
 // In-game dialogue clips (81) — every Narrator line in the quest stories.
 // Clip ids follow the Narrator's convention (narrator.js _emit): line id,
@@ -45,6 +60,11 @@ import n3i1 from '../assets/voice/cs-n3-intro-1.mp3.b64?raw';
 // The Doorknob/Pendulum casts are catalog-entry matches only, flagged for
 // Chris to approve or replace. All 81 clips are 64k mono MP3 (~2.04 MB
 // raw, ~2.72 MB base64).
+// UPDATE Dec 4: Night 1 Ego dialogue (lines 17-36: n1-sign-1/2, n1-start,
+// n1-wheel-1/2, n1-door-locked--v1/v2, n1-door-talk-2, n1-door-done,
+// n1-lantern, n1-idle-* and the n2/n3/n4 sign clips) is now CHRIS's own
+// voice from the Dec 4 recording (same clip ids, new .b64 files). Only
+// n1-done-1 (line 37, not recorded Dec 4) still uses Cranky Sandpaper TTS.
 import dn1sign1 from '../assets/voice/dialogue/n1-sign-1.mp3.b64?raw';
 import dn1sign2 from '../assets/voice/dialogue/n1-sign-2.mp3.b64?raw';
 import dn1sign3v1 from '../assets/voice/dialogue/n1-sign-3--v1.mp3.b64?raw';
@@ -143,6 +163,10 @@ export const VOICE_CLIPS = {
   'cs-n1-intro-1': toUrl(n1), 'cs-n1-intro-2': toUrl(n2), 'n1-outro-1': toUrl(o1),
   'cs-n2-intro-1': toUrl(n2i1), 'cs-n2-intro-2': toUrl(n2i2), 'n2-outro-1': toUrl(n2o),
   'cs-n3-intro-1': toUrl(n3i1),
+  'cs-n3-intro-2': toUrl(n3i2), 'n3-outro-1': toUrl(n3o),
+  'cs-n4-intro-1': toUrl(n4i1), 'cs-n4-intro-2': toUrl(n4i2),
+  'cs-ending-1': toUrl(end1), 'cs-ending-3': toUrl(end3),
+  'prologue-cart': toUrl(prologueCart),
   // In-game dialogue (Narrator clip ids)
   'n1-sign-1': toUrl(dn1sign1),
   'n1-sign-2': toUrl(dn1sign2),

@@ -14,6 +14,13 @@ const glassMat = (c, o = 0.55) => new THREE.MeshStandardMaterial({ color: c, emi
 const M = (geo, m, p = [0, 0, 0], r = [0, 0, 0]) => { const x = new THREE.Mesh(geo, m); x.position.set(...p); x.rotation.set(...r); return x; };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** Cart builder bay: the east edge of the hub (x +14.5, z 0), between the
+ * grove (NE) and the hollow (SE), off every zone path and clear of the spawn
+ * corridor. The centre plaza is now the tavern floor (tables, bar, hearth)
+ * and the cart lives in this dedicated section, under its own "CART WORKS"
+ * gateway. CART_BAY_KEEPOUT keeps random zone props out of the bay. */
+const CART_BAY_X = 14.5, CART_BAY_Z = 0, CART_BAY_KEEPOUT = 5.4;
+
 /** Stand-in "Ego" (dark suit, glowing visor and X). Replace with your animated .glb via config.avatar = {build, clips}. Faces +Z. */
 export function defaultAvatar(P, Q) {
   const g = new THREE.Group(), dark = new THREE.MeshStandardMaterial({ color: 0x14081e, roughness: 0.5, metalness: 0.4 });
@@ -78,6 +85,31 @@ function makeDreamCentralSignTexture() {
   x.shadowBlur = 0; x.fillStyle = '#ffcf8a';
   x.font = 'italic 26px Georgia, serif';
   x.fillText('Rest awhile, dreamer', 256, 198);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+/** Small canvas texture for the cart-bay gateway sign: dark wood planks, a
+ * brass border, a small pink X, and warm cream lettering — same tavern
+ * language as the "Dream Central" sign, smaller and plainer. */
+function makeCartWorksSignTexture() {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192;
+  const x = cv.getContext('2d');
+  x.fillStyle = '#3a2412'; x.fillRect(0, 0, 512, 192);
+  for (let p = 0; p < 2; p++) {
+    x.fillStyle = p % 2 ? '#33200f' : '#402615'; x.fillRect(0, p * 96, 512, 96);
+    x.strokeStyle = '#1a0d05'; x.lineWidth = 4;
+    x.beginPath(); x.moveTo(0, p * 96); x.lineTo(512, p * 96); x.stroke();
+  }
+  x.strokeStyle = '#c9973f'; x.lineWidth = 7; x.strokeRect(9, 9, 494, 174);
+  x.strokeStyle = '#ff007f'; x.lineWidth = 8; x.lineCap = 'round';
+  x.shadowColor = '#ff007f'; x.shadowBlur = 10;
+  x.beginPath(); x.moveTo(52, 66); x.lineTo(80, 94); x.moveTo(80, 66); x.lineTo(52, 94); x.stroke();
+  x.shadowBlur = 0;
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#ffe9bb'; x.shadowColor = 'rgba(255,170,80,0.8)'; x.shadowBlur = 8;
+  x.font = 'bold 58px Georgia, "Times New Roman", serif';
+  x.fillText('CART WORKS', 288, 96);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -287,16 +319,25 @@ export class QuestScene {
     const spawnX = 0, spawnZ = R * 0.55; // keep props out of the spawn view (audit A9)
     const clearOfSpawn = (x, z) => Math.hypot(x - spawnX, z - spawnZ) >= 6 && (z < 0 ? Math.hypot(x, z) : z > spawnZ ? Math.hypot(x, z - spawnZ) : Math.abs(x)) >= 4;
     const shadowed = (o) => { o.traverse((m) => { if (m.isMesh && m.material && !m.material.transparent) m.castShadow = true; }); return o; };
-    // ---- Designed hub layout (not random scatter): a central plaza around the
-    // cart platform, lit paths out to four distinct zones, and a gate framing
-    // the spawn path — so the hub reads as a place, not random shapes.
-    // Plaza: stone disc + glowing rim + a ring hugging the cart platform.
+    // ---- Designed hub layout (not random scatter): a central tavern plaza
+    // (tables, bar, hearth — see _buildTavernDressing / _buildHubInterior),
+    // the cart builder in its own dedicated east bay, lit paths out to four
+    // distinct zones, and a gate framing the spawn path — so the hub reads
+    // as a place, not random shapes.
+    // Plaza: stone disc + glowing rim at the centre. The cart platform's
+    // glow ring moved out to the bay with the cart itself.
     const plaza = new THREE.Mesh(new THREE.CircleGeometry(5.6, 40), new THREE.MeshStandardMaterial({ color: 0x20122e, roughness: 0.8, metalness: 0.15 }));
     plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.02; plaza.receiveShadow = true; this.scene.add(plaza);
     const plazaRim = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.08, 8, 48), mat(c.secondaryColor, 0.9));
     plazaRim.rotation.x = Math.PI / 2; plazaRim.position.y = 0.06; this.scene.add(plazaRim);
     const platformRing = new THREE.Mesh(new THREE.RingGeometry(3.5, 3.85, 48), new THREE.MeshBasicMaterial({ color: c.primaryColor, transparent: true, opacity: 0.4, side: THREE.DoubleSide }));
-    platformRing.rotation.x = -Math.PI / 2; platformRing.position.y = 0.03; this.scene.add(platformRing);
+    platformRing.rotation.x = -Math.PI / 2; platformRing.position.set(CART_BAY_X, 0.03, CART_BAY_Z); this.scene.add(platformRing);
+    // Cart bay floor: its own stone disc + rim, so the bay reads as a
+    // designated workshop section rather than bare ground.
+    const bayFloor = new THREE.Mesh(new THREE.CircleGeometry(4.6, 40), new THREE.MeshStandardMaterial({ color: 0x241631, roughness: 0.8, metalness: 0.2 }));
+    bayFloor.rotation.x = -Math.PI / 2; bayFloor.position.set(CART_BAY_X, 0.02, CART_BAY_Z); bayFloor.receiveShadow = true; this.scene.add(bayFloor);
+    const bayRim = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.08, 8, 48), mat(c.secondaryColor, 0.9));
+    bayRim.rotation.x = Math.PI / 2; bayRim.position.set(CART_BAY_X, 0.06, CART_BAY_Z); this.scene.add(bayRim);
     // Zone centres: grove NE, pillar court NW, card garden SW, crystal hollow SE.
     // (Spawn is at +Z / 90°, so no zone sits in the spawn view.)
     const zoneAt = (deg) => { const a = (deg * Math.PI) / 180; return { a, x: Math.cos(a) * R * 0.62, z: Math.sin(a) * R * 0.62 }; };
@@ -311,11 +352,13 @@ export class QuestScene {
       const line = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, len), mat(c.primaryColor, 0.7));
       line.position.set(Math.cos(a) * mid, 0.05, Math.sin(a) * mid); line.rotation.y = Math.PI / 2 - a; this.scene.add(line);
     };
-    pathTo(grove.x, grove.z); pathTo(court.x, court.z); pathTo(garden.x, garden.z); pathTo(hollow.x, hollow.z); pathTo(0, R * 0.55);
+    pathTo(grove.x, grove.z); pathTo(court.x, court.z); pathTo(garden.x, garden.z); pathTo(hollow.x, hollow.z); pathTo(0, R * 0.55); pathTo(CART_BAY_X, CART_BAY_Z); // lit path from the plaza to the cart bay (runs past the assembly pedestal at [6, 0])
     // Gate pillars flanking the spawn path where it meets the plaza.
     const gateKind = st === 'burrow' ? 'stalagmite' : st === 'clockwork' ? 'pillar' : st === 'monolith' ? 'runeSlab' : 'panel';
-    // Motivated light: the two off-centre pools now sit over the grove and the
-    // card garden (diagonal pair) instead of at arbitrary offsets.
+    // Motivated light: the cart pool now hangs over the cart bay, and the two
+    // off-centre pools sit over the grove and the card garden (diagonal pair)
+    // instead of at arbitrary offsets.
+    if (this._pools && this._pools[0]) this._pools[0].position.set(CART_BAY_X, 5, CART_BAY_Z);
     if (this._pools && this._pools[1]) this._pools[1].position.set(grove.x, 4, grove.z);
     if (this._pools && this._pools[2]) this._pools[2].position.set(garden.x, 4, garden.z);
     // Per-style prop builders, built at the origin; placement sets x/z.
@@ -349,7 +392,7 @@ export class QuestScene {
       void: { grove: ['orb', 'orb', 'orb', 'orb', 'orb', 'shard'], court: ['panel', 'panel', 'panel', 'panel', 'panel', 'orb'], garden: ['shard', 'shard', 'shard', 'shard', 'shard', 'panel'], hollow: ['shard', 'shard', 'orb', 'orb', 'panel', 'panel'], accent: ['shard', 'panel', 'orb', 'shard'], mid: ['orb', 'shard', 'panel'] },
     };
     const zk = ZONES[st] || ZONES.burrow;
-    const place = (o, x, z) => { if (!o || !clearOfSpawn(x, z)) return; o.position.x = x; o.position.z = z; this.scene.add(shadowed(o)); };
+    const place = (o, x, z) => { if (!o || !clearOfSpawn(x, z)) return; if (Math.hypot(x - CART_BAY_X, z - CART_BAY_Z) < CART_BAY_KEEPOUT) return; o.position.x = x; o.position.z = z; this.scene.add(shadowed(o)); };
     const cluster = (cx, cz, kinds, spread, sMin, sMax) => { kinds.forEach((kind) => { const a = this.rand() * Math.PI * 2, r = Math.sqrt(this.rand()) * spread, s = sMin + this.rand() * (sMax - sMin); place(makeProp(kind, s), cx + Math.cos(a) * r, cz + Math.sin(a) * r); }); };
     // Arc of props on the far side of a zone, curving around it and facing the plaza.
     const arc = (cx, cz, rad, centreA, kinds, sMin, sMax) => { kinds.forEach((kind, i) => { const t = kinds.length === 1 ? 0.5 : i / (kinds.length - 1); const a = centreA - 0.9 + 1.8 * t; const s = sMin + this.rand() * (sMax - sMin); const o = makeProp(kind, s); if (o) { o.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a)); place(o, cx + Math.cos(a) * rad, cz + Math.sin(a) * rad); } }); };
@@ -362,8 +405,11 @@ export class QuestScene {
     // hall — warm lamps, a hearth, benches, and the hanging sign (see
     // _buildTavernDressing). Same zones, same layout, same quest flow.
     this._buildTavernDressing({ grove, court, garden, hollow, R });
-    [0, 30, 150, 180, 210, 270, 300, 330].forEach((deg, i) => { const a = (deg * Math.PI) / 180; place(makeProp(zk.accent[i % zk.accent.length], 0.9 + this.rand() * 0.9), Math.cos(a) * (R - 2.5), Math.sin(a) * (R - 2.5)); }); // sparse outer accents, clear of the spawn sector
-    [0, 180, 270].forEach((deg, i) => { const a = (deg * Math.PI) / 180; place(makeProp(zk.mid[i % zk.mid.length], 0.9 + this.rand() * 0.7), Math.cos(a) * R * 0.35, Math.sin(a) * R * 0.35); }); // mid-ring singles between the paths
+    this._buildHubInterior({ grove, court, garden, hollow, R });
+    // No accents or mid-ring singles on the east side (0°): that is the cart
+    // bay now, and nothing random crowds it.
+    [30, 150, 180, 210, 270, 300, 330].forEach((deg, i) => { const a = (deg * Math.PI) / 180; place(makeProp(zk.accent[i % zk.accent.length], 0.9 + this.rand() * 0.9), Math.cos(a) * (R - 2.5), Math.sin(a) * (R - 2.5)); }); // sparse outer accents, clear of the spawn sector
+    [180, 270].forEach((deg, i) => { const a = (deg * Math.PI) / 180; place(makeProp(zk.mid[i % zk.mid.length], 0.9 + this.rand() * 0.7), Math.cos(a) * R * 0.35, Math.sin(a) * R * 0.35); }); // mid-ring singles between the paths
     // ---- Code rain: strings of falling code far beyond the walls, seen through
     // the fog. One shared canvas texture on 12 distant planes; the tick scrolls
     // the texture offset so the glyphs fall. Additive, dim, cheap (12 draw calls).
@@ -381,7 +427,7 @@ export class QuestScene {
     const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
     this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ color: c.secondaryColor, size: 0.12, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.scene.add(this.dust);
-    this.cart = new THREE.Group(); this.cart.position.set(0, 0, 0); this.scene.add(this.cart); this._rebuildCart();
+    this.cart = new THREE.Group(); this.cart.position.set(CART_BAY_X, 0, CART_BAY_Z); this.cartBay = new THREE.Vector3(CART_BAY_X, 0, CART_BAY_Z); this.scene.add(this.cart); this._rebuildCart();
   }
   /** Dream Central as a safe haven / tavern. ADDED dressing only — the zones,
    * layout, quest flow, Doorknob and cart platform are untouched. Warmth is
@@ -487,6 +533,214 @@ export class QuestScene {
     };
     benchAt(grove); benchAt(court); benchAt(garden); benchAt(hollow);
   }
+  /** Dream Central interior, take two: the centre plaza is a tavern floor
+   * now that the cart lives in the east bay. Every item is specific and has
+   * a purpose — two round tables with chairs (somewhere to sit), a bar
+   * counter with a barkeep and a bottle shelf along the west wall, a workbench
+   * with tools beside the cart bay (the cart-building theme), three distinct
+   * NPCs (barkeep, a seated dreamer asleep at a table, a tinkerer at the
+   * bench — none of them the generic cone npcDefault), a "CART WORKS"
+   * gateway arch over the bay path, crates + a spare wheel in the bay, and
+   * one different focal item per zone so the zones stop looking the same
+   * (mushroom table / checker table / card table / telescope). Nothing here
+   * sits in the spawn sight corridor (|x| < 4, 0 < z < spawnZ) or on a quest
+   * objective: the tables are at z < 0, the bar is on the west wall, and the
+   * focals sit on the plaza side of their zones, clear of the Doorknob and
+   * Pendulum spots. The hearth, benches, sign and Doorknob are untouched. */
+  _buildHubInterior({ grove, court, garden, hollow, R }) {
+    const c = this.cfg, P = c.primaryColor, Q = c.secondaryColor;
+    const woodTex = TextureFactory.createWood();
+    const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.9, metalness: 0.05 });
+    const stone = new THREE.MeshStandardMaterial({ color: 0x2a2233, roughness: 0.9, metalness: 0.05 });
+    const darkIron = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.5, metalness: 0.85 });
+    const felt = new THREE.MeshStandardMaterial({ color: 0x0d5c33, roughness: 0.95, metalness: 0.05 });
+    const shadowed = (o) => { o.traverse((m) => { if (m.isMesh && m.material && !m.material.transparent) m.castShadow = true; }); return o; };
+    const add = (o, x, z, ry = 0) => { o.position.set(x, 0, z); o.rotation.y = ry; this.scene.add(shadowed(o)); return o; };
+    const warmPool = (x, z, r, o = 0.1) => {
+      const d = new THREE.Mesh(new THREE.CircleGeometry(r, 28), new THREE.MeshBasicMaterial({ color: 0xffaa55, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false }));
+      d.rotation.x = -Math.PI / 2; d.position.set(x, 0.04, z); this.scene.add(d);
+    };
+    // ---- A chair that faces a point (tx, tz): back at local -z, seat faces +z.
+    const chair = (x, z, tx, tz) => {
+      const g = new THREE.Group();
+      g.add(M(new THREE.BoxGeometry(0.55, 0.09, 0.55), wood, [0, 0.48, 0]));
+      g.add(M(new THREE.BoxGeometry(0.55, 0.7, 0.08), wood, [0, 0.9, -0.26], [-0.1, 0, 0]));
+      for (const [lx, lz] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]])
+        g.add(M(new THREE.CylinderGeometry(0.04, 0.04, 0.48, 6), darkIron, [lx, 0.24, lz]));
+      return add(g, x, z, Math.atan2(tx - x, tz - z));
+    };
+    // ---- A round tavern table: pedestal, a brass mug and a lit candle on top.
+    const table = (x, z) => {
+      const g = new THREE.Group();
+      g.add(M(new THREE.CylinderGeometry(0.95, 0.95, 0.09, 20), wood, [0, 0.78, 0]));
+      g.add(M(new THREE.CylinderGeometry(0.09, 0.14, 0.78, 8), darkIron, [0, 0.39, 0]));
+      g.add(M(new THREE.CylinderGeometry(0.5, 0.55, 0.08, 12), darkIron, [0, 0.04, 0]));
+      g.add(M(new THREE.CylinderGeometry(0.09, 0.08, 0.2, 8), brass(), [0.45, 0.92, 0.2]));
+      g.add(M(new THREE.CylinderGeometry(0.03, 0.03, 0.22, 6), mat(0xffffff, 0.3), [-0.35, 0.93, -0.25]));
+      g.add(M(new THREE.SphereGeometry(0.05, 8, 6), mat(0xffcc66, 2.0), [-0.35, 1.06, -0.25]));
+      const ch = halo(0.35, 0xffcc66, 0.15); ch.position.set(-0.35, 1.06, -0.25); g.add(ch);
+      add(g, x, z);
+      warmPool(x, z, 1.4, 0.08);
+      return g;
+    };
+    // ---- Central rug + two tables with chairs (south half of the plaza, clear
+    // of the spawn corridor). The dreamer sleeps in the south chair of table A.
+    const rug = new THREE.Mesh(new THREE.CircleGeometry(1.7, 32), new THREE.MeshStandardMaterial({ color: 0x40101f, roughness: 0.95 }));
+    rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.015, 0); this.scene.add(rug);
+    const rugRim = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.05, 8, 40), mat(P, 0.8));
+    rugRim.rotation.x = Math.PI / 2; rugRim.position.set(0, 0.03, 0); this.scene.add(rugRim);
+    table(-2.4, -2.6); table(2.6, -2.2);
+    chair(-2.4, -4.1, -2.4, -2.6); chair(-3.9, -2.6, -2.4, -2.6); chair(-0.9, -2.6, -2.4, -2.6);
+    chair(2.6, -3.7, 2.6, -2.2); chair(1.1, -2.2, 2.6, -2.2); chair(4.1, -2.2, 2.6, -2.2);
+    // ---- The seated dreamer: a slumped hooded figure in a teal cloak,
+    // asleep in table A's south chair, one arm resting toward the table.
+    const dreamer = new THREE.Group();
+    dreamer.add(M(new THREE.CylinderGeometry(0.3, 0.55, 0.9, 10), new THREE.MeshStandardMaterial({ color: 0x0e4a5a, roughness: 0.85 }), [0, 0.55, 0]));
+    dreamer.add(M(new THREE.SphereGeometry(0.3, 12, 10), new THREE.MeshStandardMaterial({ color: 0x0e4a5a, roughness: 0.85 }), [0, 1.15, -0.05], [0.35, 0, 0]));
+    dreamer.add(M(new THREE.SphereGeometry(0.2, 10, 8), mat(0x1a0a28, 0.4), [0, 1.1, 0.12]));
+    dreamer.add(M(new THREE.CylinderGeometry(0.05, 0.05, 0.55, 6), mat(0xffe9bb, 0.2), [0.3, 0.85, 0.3], [0.9, 0, -0.4]));
+    add(dreamer, -2.4, -4.05, 0);
+    // ---- The bar: counter + brass trim + bottles along the west wall, the
+    // barkeep behind it, and a two-tier bottle shelf behind him.
+    const bar = new THREE.Group();
+    bar.add(M(new THREE.BoxGeometry(1.0, 1.05, 4.4), wood, [0, 0.53, 0]));
+    bar.add(M(new THREE.BoxGeometry(1.25, 0.09, 4.7), stone, [0, 1.1, 0]));
+    bar.add(M(new THREE.BoxGeometry(0.06, 0.5, 4.4), brass(), [0.52, 0.8, 0]));
+    for (const [bx, bc] of [[-0.3, 0xff007f], [0.1, 0x00f3ff], [0.35, 0xffaa33]])
+      bar.add(M(new THREE.CylinderGeometry(0.08, 0.08, 0.34, 8), glassMat(bc, 0.8), [bx, 1.32, 1.2]));
+    bar.add(M(new THREE.CylinderGeometry(0.09, 0.08, 0.2, 8), brass(), [-0.2, 1.24, -1.4]));
+    add(bar, -16, 0);
+    warmPool(-16, 0, 2.2, 0.09);
+    // ---- The barkeep: broad, green apron over a cream shirt, flat cap,
+    // towel over one shoulder, one arm resting on the counter.
+    const barkeep = new THREE.Group();
+    barkeep.add(M(new THREE.CylinderGeometry(0.42, 0.62, 1.35, 12), new THREE.MeshStandardMaterial({ color: 0x1e4d2e, roughness: 0.8 }), [0, 1.05, 0]));
+    barkeep.add(M(new THREE.BoxGeometry(0.62, 0.8, 0.06), mat(0xffe9bb, 0.25), [0, 1.25, 0.5]));
+    barkeep.add(M(new THREE.SphereGeometry(0.32, 12, 10), mat(0xe8b88a, 0.25), [0, 2.0, 0]));
+    barkeep.add(M(new THREE.CylinderGeometry(0.34, 0.34, 0.1, 12), new THREE.MeshStandardMaterial({ color: 0x2a1a0c, roughness: 0.9 }), [0, 2.28, 0]));
+    barkeep.add(M(new THREE.BoxGeometry(0.4, 0.04, 0.25), new THREE.MeshStandardMaterial({ color: 0x2a1a0c, roughness: 0.9 }), [0, 2.24, 0.32]));
+    barkeep.add(M(new THREE.BoxGeometry(0.16, 0.5, 0.05), mat(0xffffff, 0.3), [-0.45, 1.55, 0.25], [0, 0, 0.15]));
+    barkeep.add(M(new THREE.CylinderGeometry(0.07, 0.07, 0.8, 6), mat(0x1e4d2e, 0.3), [0.55, 1.25, 0.3], [0, 0, -0.9]));
+    add(barkeep, -17.4, 0, Math.PI / 2);
+    const shelf = new THREE.Group();
+    shelf.add(M(new THREE.BoxGeometry(0.5, 2.2, 3.6), wood, [0, 1.1, 0]));
+    shelf.add(M(new THREE.BoxGeometry(0.6, 0.08, 3.6), wood, [0.05, 0.9, 0]));
+    shelf.add(M(new THREE.BoxGeometry(0.6, 0.08, 3.6), wood, [0.05, 1.7, 0]));
+    for (let i = 0; i < 5; i++) {
+      const bc = [0xff007f, 0x00f3ff, 0xffaa33, 0x39ff88, 0xb700ff][i];
+      shelf.add(M(new THREE.CylinderGeometry(0.09, 0.09, 0.4, 8), glassMat(bc, 0.8), [0.32, 1.14, -1.4 + i * 0.7]));
+      shelf.add(M(new THREE.CylinderGeometry(0.09, 0.09, 0.36, 8), glassMat(bc, 0.8), [0.32, 1.94, -1.4 + i * 0.7]));
+    }
+    add(shelf, -18.6, 0); // long side runs along z like the bar; bottles face +x toward the barkeep
+    // ---- The workbench, beside the cart bay (south side of the bay path):
+    // tools on top, a spare gear and coil, a parts crate underneath, and a
+    // little lantern so the tinkerer can see what he is doing.
+    const bench = new THREE.Group();
+    bench.add(M(new THREE.BoxGeometry(1.1, 0.12, 2.4), wood, [0, 0.95, 0]));
+    for (const [lx, lz] of [[-0.45, -1.05], [0.45, -1.05], [-0.45, 1.05], [0.45, 1.05]])
+      bench.add(M(new THREE.CylinderGeometry(0.06, 0.06, 0.95, 6), darkIron, [lx, 0.48, lz]));
+    bench.add(M(new THREE.BoxGeometry(1.0, 0.06, 2.2), wood, [0, 0.3, 0]));
+    bench.add(M(new THREE.BoxGeometry(0.5, 0.5, 0.5), wood, [0, 0.58, -0.6])); // parts crate on the lower shelf
+    bench.add(M(new THREE.CylinderGeometry(0.035, 0.035, 0.55, 6), wood, [-0.25, 1.06, -0.6], [0, 0, 1.2])); // hammer
+    bench.add(M(new THREE.BoxGeometry(0.22, 0.09, 0.09), darkIron, [-0.02, 1.2, -0.6]));
+    bench.add(M(new THREE.BoxGeometry(0.5, 0.05, 0.09), metal(0xd8d8e0, 0.25), [0.2, 1.05, 0.3], [0, 0.5, 0])); // wrench
+    const spareGear = ITEMS.gear(P, Q); spareGear.scale.setScalar(0.45); spareGear.position.set(-0.2, 1.28, 0.7); spareGear.rotation.set(0.3, 0.4, 0); bench.add(spareGear);
+    const spareCoil = ITEMS.coil(P, Q); spareCoil.scale.setScalar(0.35); spareCoil.position.set(0.25, 1.2, -0.2); bench.add(spareCoil);
+    bench.add(M(new THREE.SphereGeometry(0.13, 10, 8), mat(0xffe08a, 1.8), [0.3, 1.18, -1.0]));
+    const bl = halo(0.5, 0xffe08a, 0.15); bl.position.set(0.3, 1.18, -1.0); bench.add(bl);
+    add(bench, 11.5, -3.4);
+    warmPool(11.5, -3.4, 1.6, 0.09);
+    // ---- The tinkerer: leaning over the bench toward the cart bay, brass
+    // apron, goggles pushed up on his forehead, wrench in hand.
+    const tinkerer = new THREE.Group();
+    tinkerer.add(M(new THREE.CylinderGeometry(0.3, 0.38, 1.1, 10), new THREE.MeshStandardMaterial({ color: 0x4a2e12, roughness: 0.85 }), [0, 0.85, 0], [0.35, 0, 0]));
+    tinkerer.add(M(new THREE.BoxGeometry(0.5, 0.7, 0.06), brass(), [0, 0.9, 0.32], [0.35, 0, 0]));
+    tinkerer.add(M(new THREE.SphereGeometry(0.28, 12, 10), mat(0xe8b88a, 0.25), [0, 1.55, 0.22]));
+    tinkerer.add(M(new THREE.TorusGeometry(0.09, 0.03, 6, 12), glassMat(Q, 0.9), [-0.11, 1.62, 0.42]));
+    tinkerer.add(M(new THREE.TorusGeometry(0.09, 0.03, 6, 12), glassMat(Q, 0.9), [0.11, 1.62, 0.42]));
+    tinkerer.add(M(new THREE.CylinderGeometry(0.06, 0.06, 0.7, 6), mat(0x4a2e12, 0.3), [0.3, 1.15, 0.45], [1.1, 0, -0.3]));
+    tinkerer.add(M(new THREE.BoxGeometry(0.08, 0.5, 0.05), metal(0xd8d8e0, 0.25), [0.42, 1.05, 0.72], [1.1, 0, -0.3]));
+    tinkerer.add(M(new THREE.CylinderGeometry(0.11, 0.11, 0.7, 6), darkIron, [-0.15, 0.35, -0.1]));
+    tinkerer.add(M(new THREE.CylinderGeometry(0.11, 0.11, 0.7, 6), darkIron, [0.15, 0.35, -0.1]));
+    add(tinkerer, 10.3, -3.4, Math.PI / 2);
+    // ---- "CART WORKS" gateway arch over the bay path: two posts, a beam,
+    // and a double-faced hanging board so it reads from the plaza side too.
+    const signTex = makeCartWorksSignTexture();
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.5, roughness: 0.8, metalness: 0.05 });
+    const gate = new THREE.Group();
+    gate.add(M(new THREE.BoxGeometry(0.24, 4.2, 0.24), wood, [0, 2.1, -2.2]), M(new THREE.BoxGeometry(0.24, 4.2, 0.24), wood, [0, 2.1, 2.2]));
+    gate.add(M(new THREE.SphereGeometry(0.17, 10, 8), brass(), [0, 4.3, -2.2]), M(new THREE.SphereGeometry(0.17, 10, 8), brass(), [0, 4.3, 2.2]));
+    gate.add(M(new THREE.BoxGeometry(0.26, 0.26, 5.0), wood, [0, 4.05, 0]));
+    for (const cz of [-1.2, 1.2]) gate.add(M(new THREE.CylinderGeometry(0.03, 0.03, 0.35, 6), darkIron, [0, 3.75, cz]));
+    gate.add(M(new THREE.BoxGeometry(0.08, 1.05, 3.1), wood, [0, 3.15, 0]));
+    gate.add(M(new THREE.PlaneGeometry(2.95, 0.95), signMat, [0.05, 3.15, 0], [0, Math.PI / 2, 0]));
+    gate.add(M(new THREE.PlaneGeometry(2.95, 0.95), signMat, [-0.05, 3.15, 0], [0, -Math.PI / 2, 0]));
+    gate.add(M(new THREE.TorusGeometry(0.28, 0.07, 8, 18), metal(0x2a2f3a, 0.3), [0, 2.45, 0], [0, Math.PI / 2, 0]));
+    add(gate, 9.8, 0);
+    // ---- Bay dressing: crates of parts and a spare wheel leaning on one.
+    const crate = (x, z, s = 1, ry = 0, y = 0) => {
+      const g = new THREE.Group();
+      g.add(M(new THREE.BoxGeometry(0.9 * s, 0.9 * s, 0.9 * s), wood, [0, 0.45 * s, 0]));
+      g.add(M(new THREE.BoxGeometry(0.94 * s, 0.1 * s, 0.94 * s), darkIron, [0, 0.45 * s, 0]));
+      add(g, x, z, ry); g.position.y = y; return g; // y set after add(): add() resets position to ground level
+    };
+    crate(17.6, 2.6, 1, 0.4); crate(17.6, 2.6, 0.75, 1.1, 0.9); crate(17.2, -2.9, 0.9, 0.2);
+    const spareWheel = ITEMS.wheel(P, Q); spareWheel.scale.setScalar(0.9);
+    add(spareWheel, 18.3, -1.4, 0.3); spareWheel.position.y = 0.55; spareWheel.rotation.x = -0.3;
+    // ---- One different focal item per zone, on the plaza side of the zone
+    // (opposite the bench, which is offset the other way): grove gets a
+    // mushroom-cap table with stump stools, the court a stone checker table,
+    // the garden a green-felt card table with dealt cards, the hollow a brass
+    // telescope on a tripod. Same zones, same layout — different furniture.
+    const focalPos = (z, r, off) => { const a = z.a; return { x: Math.cos(a) * r + Math.sin(a) * off, z: Math.sin(a) * r - Math.cos(a) * off }; };
+    const gf = focalPos(grove, 12.5, 2.2);
+    const mushTable = new THREE.Group();
+    mushTable.add(M(new THREE.CylinderGeometry(0.28, 0.36, 0.8, 8), mat(0xffffff, 0.3), [0, 0.4, 0]));
+    mushTable.add(M(new THREE.CylinderGeometry(1.0, 0.85, 0.14, 16), mat(P, 0.7), [0, 0.86, 0]));
+    for (let d = 0; d < 4; d++) { const da = (d / 4) * Math.PI * 2; mushTable.add(M(new THREE.SphereGeometry(0.09, 6, 5), mat(0xffffff, 0.8), [Math.cos(da) * 0.6, 0.95, Math.sin(da) * 0.6])); }
+    mushTable.add(M(new THREE.SphereGeometry(0.13, 10, 8), mat(0xffe08a, 1.8), [0, 1.05, 0]));
+    const mh = halo(0.5, 0xffe08a, 0.15); mh.position.set(0, 1.05, 0); mushTable.add(mh);
+    add(mushTable, gf.x, gf.z);
+    for (const [sx, sz] of [[1.5, 0.6], [-1.4, -0.8]]) { const stump = new THREE.Group(); stump.add(M(new THREE.CylinderGeometry(0.32, 0.38, 0.5, 8), wood, [0, 0.25, 0])); add(stump, gf.x + sx, gf.z + sz); }
+    warmPool(gf.x, gf.z, 1.6, 0.08);
+    const cf = focalPos(court, 12.5, 2.2);
+    const checkTable = new THREE.Group();
+    checkTable.add(M(new THREE.BoxGeometry(1.5, 0.12, 1.5), stone, [0, 0.78, 0]));
+    checkTable.add(M(new THREE.CylinderGeometry(0.1, 0.16, 0.78, 8), stone, [0, 0.39, 0]));
+    for (let ix = 0; ix < 4; ix++) for (let iz = 0; iz < 4; iz++)
+      checkTable.add(M(new THREE.BoxGeometry(0.3, 0.03, 0.3), (ix + iz) % 2 ? mat(0x11131a, 0.3) : mat(0xffe9bb, 0.3), [-0.45 + ix * 0.3, 0.86, -0.45 + iz * 0.3]));
+    checkTable.add(M(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 10), brass(), [-0.3, 0.9, 0.15]));
+    checkTable.add(M(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 10), mat(P, 1.0), [0.3, 0.9, -0.15]));
+    checkTable.add(M(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 10), brass(), [0.0, 0.9, 0.3]));
+    add(checkTable, cf.x, cf.z, 0.5);
+    chair(cf.x + 1.6, cf.z + 0.4, cf.x, cf.z); chair(cf.x - 1.6, cf.z - 0.4, cf.x, cf.z);
+    warmPool(cf.x, cf.z, 1.6, 0.08);
+    const gdf = focalPos(garden, 12.5, 2.2);
+    const cardTable = new THREE.Group();
+    cardTable.add(M(new THREE.CylinderGeometry(0.9, 0.9, 0.09, 20), felt, [0, 0.78, 0]));
+    cardTable.add(M(new THREE.TorusGeometry(0.9, 0.05, 8, 24), brass(), [0, 0.78, 0], [Math.PI / 2, 0, 0]));
+    cardTable.add(M(new THREE.CylinderGeometry(0.09, 0.14, 0.78, 8), darkIron, [0, 0.39, 0]));
+    cardTable.add(M(new THREE.CylinderGeometry(0.5, 0.55, 0.08, 12), darkIron, [0, 0.04, 0]));
+    for (const [cx, cz, cr] of [[-0.35, 0.15, 0.4], [0.3, -0.2, -0.5], [0.05, 0.35, 0.9]]) {
+      cardTable.add(M(new THREE.BoxGeometry(0.28, 0.02, 0.4), mat(0xffffff, 0.4), [cx, 0.84, cz], [0, cr, 0]));
+      cardTable.add(M(new THREE.BoxGeometry(0.2, 0.025, 0.3), mat(P, 1.0), [cx, 0.845, cz], [0, cr, 0]));
+    }
+    add(cardTable, gdf.x, gdf.z);
+    chair(gdf.x + 1.5, gdf.z + 0.5, gdf.x, gdf.z); chair(gdf.x - 1.5, gdf.z - 0.5, gdf.x, gdf.z);
+    warmPool(gdf.x, gdf.z, 1.6, 0.08);
+    const hf = focalPos(hollow, 12, 2.6);
+    const scope = new THREE.Group();
+    for (let li = 0; li < 3; li++) {
+      const la = (li / 3) * Math.PI * 2;
+      scope.add(M(new THREE.CylinderGeometry(0.05, 0.05, 1.7, 6), darkIron, [Math.cos(la) * 0.45, 0.8, Math.sin(la) * 0.45], [-Math.sin(la) * 0.38, 0, Math.cos(la) * 0.38]));
+    }
+    scope.add(M(new THREE.CylinderGeometry(0.22, 0.26, 1.6, 12), brass(), [0, 1.95, 0], [0.85, 0, 0]));
+    scope.add(M(new THREE.CylinderGeometry(0.1, 0.14, 0.35, 8), darkIron, [0, 1.28, -0.68], [0.85, 0, 0]));
+    scope.add(M(new THREE.SphereGeometry(0.16, 10, 8), glassMat(Q, 0.9), [0, 2.55, 0.68]));
+    const sh = halo(0.6, Q, 0.12); sh.position.set(0, 2.55, 0.68); scope.add(sh);
+    add(scope, hf.x, hf.z, 0.8);
+    warmPool(hf.x, hf.z, 1.4, 0.08);
+  }
   _rebuildCart() {
     this.cart.clear(); const c = this.cfg;
     // Raised stone platform + glow rim — a platform, not a puddle.
@@ -495,6 +749,9 @@ export class QuestScene {
     const rim = new THREE.Mesh(new THREE.TorusGeometry(3, 0.08, 8, 40), mat(c.secondaryColor, 1.1)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.52; this.cart.add(rim);
     const parts = buildCartParts(c.cartParts, c.primaryColor, c.secondaryColor, { baseCart: true }); parts.scale.setScalar(1.5); // Wheels sit on the platform: wheel line local y=-1.4, radius 0.42, x1.5 -> centre 1.13, base 0.5 (platform top).
     parts.position.y = 3.23; this.cart.add(parts);
+    // Dedicated bay light: a pink point light above the cart so it reads
+    // clearly in its section and pops in the prologue close-up.
+    const bayLight = new THREE.PointLight(c.primaryColor, 10, 14, 1.5); bayLight.position.set(0, 5.5, 1.5); this.cart.add(bayLight);
     const post = M(new THREE.CylinderGeometry(0.06, 0.06, 7, 6), new THREE.MeshBasicMaterial({ color: c.secondaryColor, transparent: true, opacity: 0.35 }), [0, 3.5, 0]); this.cart.add(post);
   }
   _buildProps() {
@@ -591,9 +848,58 @@ export class QuestScene {
     if (p.ring) p.ring.visible = false;
     if (r.justDone) { this._emit('objective', { id: o.id }); this.audio.playChime(); }
     if (this.quest.complete && !this.finished) {
-      this.finished = true; this._emit('questComplete', {}); this.focus('cart', 3); this.audio.playChime();
-      this.timers.push(setTimeout(() => this.cb.onComplete && this.cb.onComplete({ objectives: this.quest.view() }), 2600));
+      this.finished = true; this._emit('questComplete', {}); this.audio.playChime();
+      this._prologueCartSequence();
     }
+  }
+  /** Prologue cart sequence (quest complete): the cart is already standing in
+   * its east-bay section — Ego turns to face it, the camera eases into a
+   * real close-up from the far side of the cart (cart in the foreground,
+   * Ego behind it looking at it), Ego says his line through the dialogue
+   * system, then the scene fades to black and hands over to App, which
+   * carries the fade through the garage and into the level. The line waits
+   * for the Narrator's questComplete line to finish first (its length is
+   * read from the story script with the same beat arithmetic Narrator._play
+   * uses, so the two Ego lines never talk over each other). Events: the
+   * 'prologueFade' emission is App's cue to fade the hub overlay to black;
+   * cb.onComplete fires ~0.95s into the fade. skip() does NOT run this —
+   * it stays a fast 300ms handover, so dev testing is unaffected. */
+  _prologueCartSequence() {
+    const cartPos = this.cart.position.clone();
+    // Ego turns to face the cart and stays facing it (movement is locked
+    // once finished, so the tick never turns him away again).
+    this.avatar.rotation.y = Math.atan2(cartPos.x - this.pos.x, cartPos.z - this.pos.z);
+    // How long the Narrator's questComplete line runs: each beat's hold plus
+    // the 0.25s beat gap Narrator._play adds. Falls back to 0 (line at once)
+    // when the night has no questComplete line.
+    let doneMs = 0;
+    const doneLine = ((this.cfg.story && this.cfg.story.lines) || []).find((l) => l.when && l.when.type === 'questComplete');
+    if (doneLine) {
+      const beats = doneLine.beats || [{ speaker: doneLine.speaker, text: doneLine.text, hold: doneLine.hold }];
+      doneMs = beats.reduce((s, b) => s + ((b.hold ?? Math.max(2.2, (typeof b.text === 'string' ? b.text.length : 8) * 0.055)) * 1000 + 250), 0);
+    }
+    const lineAt = doneMs + 600;
+    const fadeAt = lineAt + 3800; // the line has ~3.8s on screen to be read
+    const totalMs = fadeAt + 950; // ~0.95s of black before the handover
+    // Close-up: camera on the far side of the cart from Ego, offset to one
+    // side for a 3/4 view, low enough to see the cart, not the sky — closer
+    // than the old 3s follow-camera focus (about 5.5u out instead of 8u).
+    const toEgo = new THREE.Vector3(this.pos.x - cartPos.x, 0, this.pos.z - cartPos.z);
+    if (toEgo.lengthSq() < 1e-4) toEgo.set(-1, 0, 0); toEgo.normalize();
+    const side = new THREE.Vector3(-toEgo.z, 0, toEgo.x);
+    const camPos = cartPos.clone().addScaledVector(toEgo, -5.2).addScaledVector(side, 2.1); camPos.y = 3.0;
+    this.focus(this.cart, totalMs / 1000, { camPos });
+    this.focusPos.y = 2.6; // look at the cart body, not the platform base
+    // Ego's line, through the same dialogue path as every Narrator line
+    // (cb.onDialogue -> App showLine -> the dialogue banner). The clip is
+    // Chris's own Dec 4 recording ('prologue-cart'); showLine plays l.clip.
+    this.timers.push(setTimeout(() => {
+      const line = { id: 'prologue-cart', speaker: 'ego', name: 'Ego', color: '#00f3ff', text: "Alright, now let's see how this baby rides", hold: 4.2, clip: 'prologue-cart' };
+      if (this.cb.onDialogue) this.cb.onDialogue(line); this._emit('dialogue', line);
+    }, lineAt));
+    // Fade to black, then hand over (App fades the garage back in from it).
+    this.timers.push(setTimeout(() => this._emit('prologueFade', {}), fadeAt));
+    this.timers.push(setTimeout(() => this.cb.onComplete && this.cb.onComplete({ objectives: this.quest.view() }), totalMs));
   }
   _loop() {
     const tick = () => {

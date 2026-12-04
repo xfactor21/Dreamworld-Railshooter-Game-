@@ -12,6 +12,7 @@ export const DEFAULT_DEV = {
   skipCutscenes: false, // skip card cutscenes entirely (goes to the next screen)
   skipDialogue: false, // hide dialogue banners + voice clips (Narrator still runs its timers)
   god: false,          // invincible on the rail
+  noAttack: false,     // enemies do not attack or engage — they just exist / move; observe mode; separate from god mode
   autoPlay: false,     // auto-fire + god + boss assist: the level plays itself
   speed: 1,            // game speed multiplier (1x / 2x / 4x / 8x)
 };

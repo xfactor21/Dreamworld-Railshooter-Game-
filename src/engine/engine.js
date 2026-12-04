@@ -68,7 +68,7 @@ export class Omni3DEngine {
   constructor(container,config,callbacks={}){
     this.container=container; this.cfg=resolveConfig(config); this.cb=callbacks; this.listeners={}; this.speedScale=1; this.shieldUntil=0; this.abilityState={}; this.paused=false; this.timeScale=1; this.plugins=[];
     // Dev mode (testing only — see devmode.js): god / auto-play. Inert unless set.
-    this.dev={god:false,autoPlay:false,...(config.dev||{})}; this._devBossDps=0;
+    this.dev={god:false,autoPlay:false,noAttack:false,...(config.dev||{})}; this._devBossDps=0;
     this.audio=new SpatialAudioEngine(); this.clock=new THREE.Clock(); this.physics=new PhysicsWorld3D({gravity:-22,groundY:-15});
     this.recoilVel=new THREE.Vector3(); this.recoilPos=new THREE.Vector3();
     this.score=0; this.combo=1; this.maxHealth=this.cfg.rules.playerHealth; this.health=this.maxHealth; this.empCharge=100; this.kills=0; this.shotsFired=0; this.shotsHit=0; this.fps=60;
@@ -795,7 +795,7 @@ export class Omni3DEngine {
     const maxHp=isBoss?(this.cfg.bossRules.hpBase+id*this.cfg.bossRules.hpPerDifficulty):Math.max(1,Math.round((2+id)*A.hp));
     const body=this.physics.addBody(new PhysicsBody3D(group,{mass:A.mass,radius:R*0.85,useGravity:false,drag:A.drag,restitution:0.6,maxSpeed:isBoss?30:45}));
     group.userData={core:model,ring,hpBg,hpFill,body,isBoss,kind,name:def.name,face:!!def.face,health:maxHp,maxHealth:maxHp,alive:true,
-      cooldown:2.5+Math.random()*3.5,orbitAngle:Math.random()*Math.PI*2,hitR:R,score:A.score,dmg:A.dmg,cd:A.cd,diving:false,shot:isBoss?this.cfg.bossRules.shot:(A.shot||'single')};
+      cooldown:(2.5+Math.random()*3.5)*this.cfg.tuning.enemyFireScale,orbitAngle:Math.random()*Math.PI*2,hitR:R,score:A.score,dmg:A.dmg,cd:A.cd,diving:false,shot:isBoss?this.cfg.bossRules.shot:(A.shot||'single')};
     return group;
   }
   /** Encounter plan: config.encounters = function(engine,cfg)->[{t,slot,side}], or an array [{at,count|units:[slot|name],spread,side}], or generated waves (tuning.waveSize, config.unlock). */
@@ -820,12 +820,12 @@ export class Omni3DEngine {
     this._encounters().forEach((E,i)=>{
       const en=this._createEnemy(defs.grunts[Math.min(defs.grunts.length-1,E.slot)],false), u=en.userData, t=Math.min(0.97,Math.max(0.02,E.t));
       const pt=this.railCurve.getPointAt(t), tan=this.railCurve.getTangentAt(t).normalize(), right=new THREE.Vector3().crossVectors(tan,up).normalize();
-      en.position.copy(pt).addScaledVector(right,(E.side||1)*(4+Math.random()*5)).addScaledVector(tan,8+Math.random()*6).add(new THREE.Vector3(0,3+Math.random()*4,0));
+      en.position.copy(pt).addScaledVector(right,(E.side||1)*(8+Math.random()*5)).addScaledVector(tan,8+Math.random()*6).add(new THREE.Vector3(0,3+Math.random()*4,0));
       u.anchorPos=en.position.clone(); u.t=t; u.active=false; u.spawnAge=0; en.visible=false; this.physics.removeBody(u.body);
       this.scene.add(en); this.enemies.push(en);
       if(he>0&&i%he===he-1){
         const hz=new THREE.Mesh(new THREE.OctahedronGeometry(1.8,0),new THREE.MeshStandardMaterial({color:0xff0055,emissive:0xff0055,emissiveIntensity:0.9}));
-        hz.position.copy(en.position).add(new THREE.Vector3(3.6,0,-2)); hz.userData={alive:true,radius:2.6,t}; hz.visible=false;
+        hz.position.copy(en.position).addScaledVector(right,(E.side||1)*3.6); hz.userData={alive:true,radius:2.6,t}; hz.visible=false;
         this.scene.add(hz); this.hazards.push(hz);
       }
     });
@@ -975,6 +975,7 @@ export class Omni3DEngine {
   setTimeScale(s){ this.timeScale=Math.max(0,s); }
   /** Dev mode (testing only — see devmode.js). All inert unless dev is on. */
   setDevGod(on){ this.dev.god=!!on; }
+  setDevNoAttack(on){ this.dev.noAttack=!!on; }
   setDevAutoPlay(on){
     this.dev.autoPlay=!!on;
     // Auto-play plays the level itself, so it implies god mode + auto-fire.
@@ -1076,6 +1077,7 @@ export class Omni3DEngine {
     orb.userData={dir:dir.clone(),speed:c.spd,dmg:c.dmg,origin:en.position.clone()}; this.scene.add(orb); this.enemyOrbs.push(orb);
   }
   _enemyFire(en){
+    if(this.dev&&this.dev.noAttack) return;
     const u=en.userData, id=this.cfg.difficulty, T=this.cfg.tuning, A=this.cfg.archetypes[u.kind]||{};
     const spd=T.orbSpeedScale*(A.orbSpeed!=null?A.orbSpeed:u.isBoss?16+id*2:u.kind==='sniper'?28+id:u.kind==='tank'?12+id:13+id*1.5);
     const ctx={spd,col:u.isBoss?0xff0055:(A.col??0xff3366),dmg:u.dmg,size:A.orbSize??(u.kind==='sniper'?0.35:u.kind==='tank'?0.6:0.45),up:this._camUp()};

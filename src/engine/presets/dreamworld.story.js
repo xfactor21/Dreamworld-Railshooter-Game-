@@ -27,7 +27,7 @@ export const STORY = {
     extra: [
       { id: 'w1-first', when: { type: 'wake', kind: 'shooter' }, speaker: 'ego', text: 'Cards. Of course it is cards.', fx: [{ focus: 'nearest', seconds: 2.5 }] },
       { id: 'w1-teapot', when: { type: 'wake', name: 'MAD TEAPOT' }, speaker: 'ego', text: ['That teapot is not pouring tea. It is pouring trouble.', 'Whistling. Getting closer.'], cycle: true, repeat: true, cooldown: 25 },
-      { id: 'w1-grin', when: { type: 'wake', name: 'GRIN WATCHER' }, speaker: 'voice', text: 'It smiles first. Then it shoots.' },
+      { id: 'w1-grin', when: { type: 'wake', name: 'CHESHIRE CAT' }, speaker: 'voice', text: 'It smiles first. Then it shoots.' },
     ] }) },
   2: { speakers: S, minGap: 6, lines: common(2, {
     intro: [{ speaker: 'ego', text: 'Brake on the left. Rail ahead. The rest is just distance.', hold: 3.4 }],

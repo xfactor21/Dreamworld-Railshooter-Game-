@@ -378,6 +378,11 @@ export default function App() {
   const [hud, setHud] = useState(INIT_HUD);
   const [result, setResult] = useState(null);
   const [line, setLine] = useState(null), lineTimer = useRef(null);
+  // Prologue cart sequence: quest completion fades the hub to black (set by
+  // the QuestScene's 'prologueFade' event) and the garage fades back in from
+  // it — the black carries the hub -> garage -> level chain instead of a
+  // hard cut. The level itself starts behind its own introFade.
+  const [questFade, setQuestFade] = useState(0);
   const [mode, setMode] = useState('free'), [night, setNight] = useState(0), [owned, setOwned] = useState([]), ownedRef = useRef([]);
   const [cards, setCards] = useState(null), [qstate, setQstate] = useState(null), [offer, setOffer] = useState(null), questRef = useRef(null);
   // Save v1 (localStorage 'dreamworld-save-v1'): { version:1, night, owned,
@@ -462,7 +467,13 @@ export default function App() {
     const missing = NIGHTS[n].quest.objectives.filter((o) => !o.optional && o.unlocks && !ownedRef.current.includes(o.unlocks)).map((o) => o.unlocks);
     if (missing.length) setOwnedBoth([...ownedRef.current, ...missing]);
   };
-  const rideNight = (n = night) => { setLine(null); setLevel(NIGHTS[n].world); setRunId((x) => x + 1); setScreen('gameplay'); };
+  // Audit fix (Dec 4): rideNight is wired as onClick={rideNight} on the garage
+  // RIDE THE RAIL button, so React passes the click event as `n` — the old
+  // (n = night) default never applied and NIGHTS[event] was undefined, which
+  // threw "Cannot read properties of undefined (reading 'world')" and left the
+  // game stuck on the garage. Accept only a real night number; anything else
+  // (no arg, a click event) falls back to the current night.
+  const rideNight = (n) => { const nn = typeof n === 'number' ? n : night; setLine(null); setLevel(NIGHTS[nn].world); setRunId((x) => x + 1); setScreen('gameplay'); };
   const continueAfterCards = (next, opts = {}) => {
     if (next === 'quest' && devRef.current.enabled && devRef.current.skipHub) {
       const n = opts.night ?? night;
@@ -613,6 +624,7 @@ export default function App() {
       return () => { h.dispose(); hallRef.current = null; };
     }
     if (screen === 'quest') {
+      setQuestFade(0);
       const N = NIGHTS[night], parts = applyUpgrades(resolveConfig({}), ownedRef.current).cartParts;
       const qs = new QuestScene(el, { ...N.quest, cartParts: parts, settings: settingsRef.current }, { onState: setQstate, onDialogue: showLine, onComplete: () => {
         // S1: grant the quest's required unlocks here, not only per-objective. A normal completion
@@ -620,7 +632,11 @@ export default function App() {
         const missing = N.quest.objectives.filter((o) => !o.optional && o.unlocks && !ownedRef.current.includes(o.unlocks)).map((o) => o.unlocks);
         if (missing.length) setOwnedBoth([...ownedRef.current, ...missing]);
         persist(night, ownedRef.current); setScreen('garage');
+        // Prologue fade: if the hub faded to black, fade the garage back in
+        // from it (a skip never faded, so this is a no-op there).
+        setTimeout(() => setQuestFade(0), 150);
       } });
+      qs.on('prologueFade', () => setQuestFade(1)); // prologue cart sequence: fade the hub to black
       qs.on('objective', ({ id }) => { const o = N.quest.objectives.find((x) => x.id === id); if (o && o.unlocks) { const next = [...new Set([...ownedRef.current, o.unlocks])]; setOwnedBoth(next); qs.setCartParts(applyUpgrades(resolveConfig({}), next).cartParts); } });
       questRef.current = qs; window.__xf = { ...(window.__xf || {}), quest: () => qs };
       // Hot-swap the hub avatar to the loaded xFactor GLB rig when ready;
@@ -661,7 +677,7 @@ export default function App() {
     });
     engineRef.current = e; window.__xf = { ...(window.__xf || {}), engine: () => e };
     // Dev mode: apply the live flags to the fresh engine.
-    if (devRef.current.enabled) { e.setDevGod(devRef.current.god); e.setDevAutoPlay(devRef.current.autoPlay); e.setTimeScale(devRef.current.speed); }
+    if (devRef.current.enabled) { e.setDevGod(devRef.current.god); e.setDevAutoPlay(devRef.current.autoPlay); e.setDevNoAttack(devRef.current.noAttack); e.setTimeScale(devRef.current.speed); }
     // Session-start control picker: ask once per play session which control
     // method the player wants (first rail entry of the session only).
     // Dev mode skips it — it pauses the engine, the opposite of what
@@ -674,7 +690,7 @@ export default function App() {
   // toggle changes mid-run. Turning dev off restores normal speed + rules.
   useEffect(() => {
     const e = engineRef.current;
-    if (e) { e.setDevGod(dev.enabled && dev.god); e.setDevAutoPlay(dev.enabled && dev.autoPlay); e.setTimeScale(dev.enabled ? dev.speed : 1); }
+    if (e) { e.setDevGod(dev.enabled && dev.god); e.setDevAutoPlay(dev.enabled && dev.autoPlay); e.setDevNoAttack(dev.enabled && dev.noAttack); e.setTimeScale(dev.enabled ? dev.speed : 1); }
     const q = questRef.current;
     if (q) q.setTimeScale(dev.enabled ? dev.speed : 1);
   }, [dev]);
@@ -696,6 +712,11 @@ export default function App() {
       {/* Boss-outro fade to black (engine outroFade, 0 -> 1 over ~1s). z-40 so
           it covers the dialogue banner too, then the results screen appears. */}
       {screen === 'gameplay' && hud.outroFade > 0 && <div className="absolute inset-0 z-40 pointer-events-none bg-black" style={{ opacity: hud.outroFade, transition: 'opacity 0.12s linear' }} />}
+      {/* Prologue fade: quest completion fades the hub to black, the garage
+          fades back in from it, and the level's own introFade carries the
+          chain the rest of the way — no hard cut anywhere. Always mounted
+          on quest/garage so the opacity transition runs both ways. */}
+      {(screen === 'quest' || screen === 'garage') && <div className="absolute inset-0 z-40 pointer-events-none bg-black" style={{ opacity: questFade, transition: 'opacity 0.9s ease' }} />}
       {line && (screen === 'gameplay' || screen === 'results' || screen === 'quest') && (
         <div className="absolute left-0 right-0 z-30 px-5 pointer-events-none" style={line.speaker === 'chris' ? { top: screen === 'results' ? 16 : 108 } : { bottom: screen === 'gameplay' ? 150 : screen === 'quest' ? 130 : 90 }}>
           <div className="max-w-lg mx-auto text-center px-4 py-3 rounded-xl bg-black/60 border" style={{ borderColor: `${line.color || '#9ca3af'}55` }}><span className="text-[13px] font-black tracking-widest uppercase mr-2" style={{ color: line.color || '#9ca3af' }}>{line.name}</span><span className="text-lg italic text-gray-100">{line.text}</span></div>
@@ -1032,7 +1053,7 @@ export default function App() {
               <p>Level: <span className="text-[#00f3ff]">{cfg.name}</span> • Night {night + 1} • {hud.progressPct}% • {hud.fps} FPS</p>
               <p>Enemies alive: {hud.enemiesAlive ?? '—'} • Kills: {hud.kills} • Health: {Math.round(hud.health)}/{hud.maxHealth}</p>
               <p>Boss: {hud.bossState ? `${hud.bossState.name} — ${hud.bossState.hp}/${hud.bossState.maxHp} HP` : '—'}</p>
-              <p>Speed: {dev.speed}x • God: {dev.god || dev.autoPlay ? 'ON' : 'off'} • Auto-play: {dev.autoPlay ? 'ON' : 'off'} • Screen: {screen}</p>
+              <p>Speed: {dev.speed}x • God: {dev.god || dev.autoPlay ? 'ON' : 'off'} • Auto-play: {dev.autoPlay ? 'ON' : 'off'} • No-attack: {dev.noAttack ? 'ON' : 'off'} • Screen: {screen}</p>
             </div>
             <div className="space-y-2">
               <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Jump — story night (skips hub)</p>
@@ -1059,6 +1080,7 @@ export default function App() {
               <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Combat — rail only</p>
               <label className="flex items-center justify-between cursor-pointer"><span className="text-sm text-gray-200">God mode — invincible</span><input type="checkbox" checked={dev.god} onChange={(e) => updateDev({ god: e.target.checked })} className="w-5 h-5 accent-amber-400" /></label>
               <label className="flex items-center justify-between cursor-pointer"><span className="text-sm text-gray-200">Auto-play — level plays itself (implies god mode)</span><input type="checkbox" checked={dev.autoPlay} onChange={(e) => { const on = e.target.checked; updateDev({ autoPlay: on, speed: on && dev.speed === 1 ? 4 : dev.speed, god: on ? true : dev.god }); }} className="w-5 h-5 accent-amber-400" /></label>
+              <label className="flex items-center justify-between cursor-pointer"><span className="text-sm text-gray-200">Enemies don't attack — they just exist / move (observe mode)</span><input type="checkbox" checked={dev.noAttack} onChange={(e) => updateDev({ noAttack: e.target.checked })} className="w-5 h-5 accent-amber-400" /></label>
               <div className="grid grid-cols-3 gap-2">
                 <button disabled={screen !== 'gameplay'} onClick={() => engineRef.current?.devKillBoss()} className="py-2.5 rounded-xl border border-red-500/50 bg-red-500/10 text-[11px] font-black disabled:opacity-40">DEFEAT BOSS</button>
                 <button disabled={screen !== 'gameplay'} onClick={() => engineRef.current?.devFinish(true)} className="py-2.5 rounded-xl border border-emerald-400/50 bg-emerald-400/10 text-[11px] font-black disabled:opacity-40">WIN LEVEL</button>

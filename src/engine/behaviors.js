@@ -51,6 +51,7 @@ registerBehavior('boss', {
 });
 registerBehavior('diver', {   // kamikaze: creeps in and explodes on contact
   update(e, en, u, dt, dist) {
+    if (e.dev && e.dev.noAttack) { orbitAnchor(e, en, u); return; }
     if (u.diving || dist < 26) {
       u.diving = true; u.ring.material.color.setHex(0xffffff);
       u.body.applyForce(e._leadPoint(en.position, 10).sub(en.position).normalize().multiplyScalar(16 * u.body.mass));

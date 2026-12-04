@@ -27,27 +27,66 @@ const spike = (g, dir, len, m) => { const s = M(new K(0.28, len, 6), m); s.quate
 export const ENEMY_DEFS = {
   1: { // Burrow Floor
     grunts: [
-      { name: 'CARD KNIGHT', kind: 'shooter', face: true, build: (P, Q) => {
+      { name: 'NEON ROYAL CARD', kind: 'shooter', face: true, build: (P, Q) => {
         const g = G();
-        // Mounted playing-card cuirass: the card face is the breastplate,
-        // backed by a dark plate so it reads as armor, not a floating slab.
+        const CRIM = 0xdc0033, GOLD = 0xd4af37;
+        const gold = (e = 0.8) => mat(GOLD, e);
+        const pearl = (e = 0.8) => mat(0xffffff, e);
+        const crim = (e = 0.7) => mat(CRIM, e);
+        // Red Ace card body: dark backing plate + crimson acrylic face.
         g.add(M(gB(2.1, 3.1, 0.14), dark(0x1a0b26), [0, 0, -0.08]));
         g.add(M(gB(1.9, 2.9, 0.28), new THREE.MeshStandardMaterial({ map: card(), roughness: 0.3 })));
-        // Helm: dark steel dome, glowing cyan visor slit, pink plume.
-        g.add(M(gS(0.55), dark(0x241028), [0, 2.1, 0]));
-        g.add(M(gB(0.5, 0.09, 0.06), mat(Q, 1.4), [0, 2.12, 0.52]));
-        g.add(M(gK(0.26, 0.9, 8), mat(P, 0.9), [0, 2.95, 0]));
-        // Pauldrons.
-        g.add(M(gS(0.5), mat(P, 0.55), [-1.2, 1.35, 0]));
-        g.add(M(gS(0.5), mat(P, 0.55), [1.2, 1.35, 0]));
-        // Lance: long shaft, crossguard, glowing pink tip.
-        g.add(M(gC(0.06, 0.06, 4.6, 8), dark(0xcccccc), [1.55, 0.3, 0.1]));
-        g.add(M(gB(0.7, 0.12, 0.12), mat(Q, 0.9), [1.55, 2.0, 0.1]));
-        g.add(M(gK(0.3, 0.9, 8), mat(P, 1.0), [1.55, 2.95, 0.1]));
-        // Flared armor skirt + boots.
-        g.add(M(gC(0.95, 1.35, 0.9, 4), dark(0x2a0b3f), [0, -1.85, 0], [0, Math.PI / 4, 0]));
-        g.add(M(gB(0.45, 0.35, 0.7), dark(), [-0.5, -2.4, 0.1]));
-        g.add(M(gB(0.45, 0.35, 0.7), dark(), [0.5, -2.4, 0.1]));
+        // Gold filigree frame around the card face.
+        g.add(M(gB(1.98, 0.1, 0.06), gold(0.9), [0, 1.42, 0.16]));
+        g.add(M(gB(1.98, 0.1, 0.06), gold(0.9), [0, -1.42, 0.16]));
+        g.add(M(gB(0.1, 2.9, 0.06), gold(0.9), [-0.95, 0, 0.16]));
+        g.add(M(gB(0.1, 2.9, 0.06), gold(0.9), [0.95, 0, 0.16]));
+        // Embossed crimson heart + gold ring on the card face.
+        const heart = G();
+        const hl = M(gS(0.3), crim(1.0), [-0.26, 0.18, 0]); hl.scale.set(1, 0.9, 0.45); heart.add(hl);
+        const hr = M(gS(0.3), crim(1.0), [0.26, 0.18, 0]); hr.scale.set(1, 0.9, 0.45); heart.add(hr);
+        heart.add(M(gK(0.42, 0.7, 4), crim(1.0), [0, -0.28, 0], [Math.PI, 0, Math.PI / 4]));
+        heart.position.set(0, 0.1, 0.2); g.add(heart);
+        g.add(M(gT(0.72, 0.05, 8, 24), gold(1.0), [0, 0.1, 0.2]));
+        // Pearl head + teal eyes, floating above a cyan ring.
+        g.add(M(gS(0.55), pearl(0.85), [0, 2.15, 0]));
+        g.add(M(gS(0.17), mat(Q, 1.4), [-0.2, 2.18, 0.48]));
+        g.add(M(gS(0.17), mat(Q, 1.4), [0.2, 2.18, 0.48]));
+        g.add(M(gS(0.08), dark(0x06121a), [-0.2, 2.18, 0.62]));
+        g.add(M(gS(0.08), dark(0x06121a), [0.2, 2.18, 0.62]));
+        g.add(M(gT(0.5, 0.06, 8, 24), mat(Q, 1.2), [0, 1.7, 0], [Math.PI / 2, 0, 0]));
+        // Black/gold crown with a red heart jewel.
+        g.add(M(gC(0.5, 0.55, 0.28, 12), gold(0.9), [0, 2.6, 0]));
+        for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; g.add(M(gK(0.09, 0.34, 6), gold(1.0), [Math.cos(a) * 0.48, 2.85, Math.sin(a) * 0.48])); }
+        g.add(M(gS(0.14), crim(1.2), [0, 2.7, 0.48]));
+        // Red gauntlets with cyan rings.
+        for (const s of [-1, 1]) {
+          g.add(M(gS(0.42), crim(0.6), [s * 1.25, 1.15, 0]));
+          g.add(M(gB(0.42, 0.85, 0.42), crim(0.6), [s * 1.35, 0.35, 0.15]));
+          g.add(M(gT(0.3, 0.06, 8, 20), mat(Q, 1.2), [s * 1.35, 0.0, 0.15], [Math.PI / 2, 0, 0]));
+        }
+        // Baroque crystal scepter with a neon core.
+        const sep = G();
+        sep.add(M(gC(0.07, 0.07, 3.6, 8), gold(0.9), [0, 0, 0]));
+        sep.add(M(new THREE.OctahedronGeometry(0.42), mat(P, 1.3), [0, 2.05, 0]));
+        sep.add(M(new THREE.OctahedronGeometry(0.2), mat(Q, 1.4), [0, 2.05, 0]));
+        sep.add(M(gT(0.3, 0.05, 8, 20), gold(1.0), [0, 1.7, 0], [Math.PI / 2, 0, 0]));
+        sep.position.set(1.7, 0.6, 0.3); sep.rotation.z = -0.18; g.add(sep);
+        // Red boots with gold + cyan rings.
+        for (const s of [-1, 1]) {
+          g.add(M(gB(0.45, 0.4, 0.75), crim(0.6), [s * 0.5, -2.1, 0.1]));
+          g.add(M(gT(0.3, 0.05, 8, 20), gold(1.0), [s * 0.5, -1.75, 0.1], [Math.PI / 2, 0, 0]));
+          g.add(M(gT(0.28, 0.05, 8, 20), gold(1.0), [s * 0.5, -1.9, 0.1], [Math.PI / 2, 0, 0]));
+          g.add(M(gT(0.3, 0.05, 8, 20), mat(Q, 1.1), [s * 0.5, -2.3, 0.1], [Math.PI / 2, 0, 0]));
+        }
+        // Bat wings.
+        for (const s of [-1, 1]) {
+          const wing = M(gB(0.12, 1.5, 1.1), dark(0x1a0510), [s * 1.15, 0.6, -0.45], [0, 0, s * -0.5]);
+          wing.rotation.y = s * 0.5; g.add(wing);
+          g.add(M(gK(0.3, 0.9, 4), dark(0x1a0510), [s * 1.7, -0.2, -0.5], [0, 0, s * -0.9]));
+        }
+        // Cyan levitation ring underfoot.
+        g.add(M(gT(1.15, 0.09, 8, 28), mat(Q, 1.1), [0, -2.4, 0], [Math.PI / 2, 0, 0]));
         return g;
       } },
       { name: 'MAD TEAPOT', kind: 'diver', build: (P, Q) => {
@@ -74,21 +113,98 @@ export const ENEMY_DEFS = {
         g.add(M(gT(0.9, 0.08, 8, 24), mat(P, 1.1), [0, -1.25, 0], [Math.PI / 2, 0, 0]));
         return g;
       } },
-      { name: 'GRIN WATCHER', kind: 'sniper', face: true, build: (P, Q) => {
+      { name: 'CHESHIRE CAT', kind: 'sniper', face: true, build: (P, Q) => {
         const g = G();
-        // Hood: dark cone behind the grin so the face reads as a hooded watcher.
-        g.add(M(gK(1.3, 2.6, 12), dark(0x1a0b26), [0, 0.6, -0.9], [-0.35, 0, 0]));
-        // The grin: a wide crescent, now toothy (teeth studded on the arc).
-        g.add(M(gT(1.8, 0.3, 8, 24, Math.PI), mat(Q, 0.9), [0, -0.3, 0], [0, 0, Math.PI]));
-        for (let i = 0; i < 5; i++) {
-          const a = Math.PI + (i + 0.5) / 5 * Math.PI;
-          g.add(M(gB(0.3, 0.32, 0.1), mat(0xffffff, 1.0), [Math.cos(a) * 1.8, -0.3 + Math.sin(a) * 1.8, 0.3], [0, 0, a - Math.PI / 2]));
+        const MAG = 0xe600b8, PINK = 0xff4fd8;
+        // Top hat: big magenta crown + wide brim, glowing cyan band (design 1).
+        const hat = G();
+        hat.add(M(gC(0.95, 1.05, 1.5, 16), mat(MAG, 0.75), [0, 0, 0]));
+        hat.add(M(gC(0.95, 0.95, 0.1, 16), mat(MAG, 0.9), [0, 0.78, 0]));
+        hat.add(M(gC(1.75, 1.75, 0.12, 20), mat(MAG, 0.7), [0, -0.78, 0]));
+        hat.add(M(gC(1.02, 1.06, 0.34, 16), mat(Q, 1.6), [0, -0.55, 0]));
+        // Moon + star details on the crown.
+        hat.add(M(gT(0.22, 0.05, 8, 16, Math.PI * 1.4), mat(Q, 1.4), [-0.55, 0.35, 0.95], [0, 0.3, 0.6]));
+        hat.add(M(new THREE.OctahedronGeometry(0.12), mat(Q, 1.5), [0.45, 0.45, 0.92]));
+        hat.add(M(new THREE.OctahedronGeometry(0.09), mat(0xffffff, 1.4), [0.7, 0.05, 0.85]));
+        hat.position.set(0, 2.75, 0); hat.rotation.z = 0.1; g.add(hat);
+        // Playing cards orbiting the hat on a glowing ring.
+        const orbit = G();
+        orbit.add(M(gT(2.0, 0.04, 8, 32), mat(Q, 1.2), [0, 0, 0], [Math.PI / 2, 0, 0]));
+        const cardMat = new THREE.MeshStandardMaterial({ map: card(), roughness: 0.3 });
+        [[0, 0.15], [1.7, -0.2], [3.4, 0.25], [4.9, -0.1]].forEach(([a, dy]) => {
+          orbit.add(M(gB(0.55, 0.8, 0.04), cardMat, [Math.cos(a) * 2.0, dy, Math.sin(a) * 2.0], [0, -a, 0.35]));
+        });
+        orbit.position.set(0, 2.6, 0); orbit.rotation.x = 0.25; g.add(orbit);
+        // Eyes: big glowing pink/purple orbs with vertical slit pupils.
+        for (const s of [-1, 1]) {
+          g.add(M(gS(0.44), mat(0xff2fd6, 1.5), [s * 0.85, 0.9, 0.35]));
+          const pupil = M(gS(0.17), dark(0x12000c), [s * 0.85, 0.9, 0.72]); pupil.scale.set(0.35, 1.5, 0.5); g.add(pupil);
+          g.add(M(gS(0.07), mat(0xffffff, 1.6), [s * 0.85 - 0.12, 1.05, 0.72]));
         }
-        // Eyes: white orbs with pink pupils, watching you.
-        g.add(M(gS(0.38), mat(0xffffff, 1.0), [-0.8, 0.9, 0]));
-        g.add(M(gS(0.38), mat(0xffffff, 1.0), [0.8, 0.9, 0]));
-        g.add(M(gS(0.16), mat(P, 1.5), [-0.8, 0.9, 0.3]));
-        g.add(M(gS(0.16), mat(P, 1.5), [0.8, 0.9, 0.3]));
+        // The grin: a huge glowing pink crescent, studded with sharp teeth.
+        g.add(M(gT(1.95, 0.3, 8, 28, Math.PI), mat(PINK, 1.6), [0, -0.45, 0.35], [0, 0, Math.PI]));
+        // Faint glow halo behind the grin so it reads as lit, not flat.
+        const haloDisc = new THREE.Mesh(new THREE.CircleGeometry(2.3, 28), new THREE.MeshBasicMaterial({ color: PINK, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }));
+        haloDisc.position.set(0, -0.45, 0.1); g.add(haloDisc);
+        for (let i = 0; i < 8; i++) {
+          const a = Math.PI + (i + 0.5) / 8 * Math.PI;
+          g.add(M(gK(0.17, 0.5, 4), mat(0xffffff, 1.3), [Math.cos(a) * 1.95, -0.45 + Math.sin(a) * 1.95, 0.4], [0, 0, a + Math.PI / 2]));
+        }
+        for (let i = 0; i < 4; i++) {
+          g.add(M(gK(0.14, 0.42, 4), mat(0xffffff, 1.3), [-1.05 + i * 0.7, -0.75, 0.4], [Math.PI, 0, 0]));
+        }
+        // Smoke: teal + pink wisps curling below the grin.
+        const smoke = (x, y, z, r, c, o = 0.5) => { const s = M(gS(r), mat(c, 0.5, { transparent: true, opacity: o }), [x, y, z]); s.scale.set(1.5, 0.55, 0.8); g.add(s); };
+        smoke(-0.9, -2.6, -0.2, 0.7, Q);
+        smoke(0.7, -2.9, 0.1, 0.85, P);
+        smoke(0.1, -3.3, -0.3, 0.6, Q, 0.4);
+        smoke(-0.3, -3.0, 0.35, 0.45, PINK, 0.45);
+        // Sniper rifle: long barrel, scope, glowing muzzle.
+        g.add(M(gC(0.13, 0.13, 3.4, 10), dark(0xcccccc), [0, 0.3, 1.6], [Math.PI / 2, 0, 0]));
+        g.add(M(gB(0.34, 0.22, 0.7), dark(0x2a0b3f), [0, 0.55, 1.2]));
+        g.add(M(gS(0.2), mat(P, 1.4), [0, 0.3, 3.35]));
+        return g;
+      } },
+      { name: 'GOLDEN CHESHIRE', kind: 'sniper', face: true, build: (P, Q) => {
+        const g = G();
+        const GOLD = 0xd4af37, RED = 0xff1a1a;
+        const gold = (e = 0.9) => mat(GOLD, e);
+        // Top hat: black crown + brim, gold filigree band, red feather (design 2).
+        const hat = G();
+        hat.add(M(gC(0.95, 1.05, 1.5, 16), dark(0x0d0d12), [0, 0, 0]));
+        hat.add(M(gC(0.95, 0.95, 0.1, 16), dark(0x14141a), [0, 0.78, 0]));
+        hat.add(M(gC(1.75, 1.75, 0.12, 20), dark(0x0d0d12), [0, -0.78, 0]));
+        hat.add(M(gC(1.0, 1.04, 0.3, 16), gold(1.0), [0, -0.55, 0]));
+        hat.add(M(gT(1.0, 0.06, 8, 24), gold(1.1), [0, -0.5, 0], [Math.PI / 2, 0, 0]));
+        // Filigree points ringing the band.
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; hat.add(M(gK(0.09, 0.4, 6), gold(1.2), [Math.cos(a) * 1.0, -0.28, Math.sin(a) * 1.0])); }
+        // Red feather tucked into the band.
+        const feather = M(gK(0.16, 1.1, 6), mat(0xcc0022, 0.9), [-1.15, 0.15, 0], [0, 0, 0.9]); feather.scale.set(1, 1, 0.35); hat.add(feather);
+        hat.position.set(0, 2.75, 0); hat.rotation.z = -0.08; g.add(hat);
+        // Eyes: glowing red orbs with vertical slit pupils.
+        for (const s of [-1, 1]) {
+          g.add(M(gS(0.44), mat(RED, 1.6), [s * 0.85, 0.9, 0.35]));
+          const pupil = M(gS(0.17), dark(0x12000c), [s * 0.85, 0.9, 0.72]); pupil.scale.set(0.35, 1.5, 0.5); g.add(pupil);
+          g.add(M(gS(0.07), mat(0xffffff, 1.6), [s * 0.85 - 0.12, 1.05, 0.72]));
+        }
+        // The grin: a huge glowing gold crescent, studded with sharp teeth.
+        g.add(M(gT(1.95, 0.3, 8, 28, Math.PI), gold(1.7), [0, -0.45, 0.35], [0, 0, Math.PI]));
+        // Faint glow halo behind the grin so it reads as lit, not flat.
+        const haloDisc = new THREE.Mesh(new THREE.CircleGeometry(2.3, 28), new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }));
+        haloDisc.position.set(0, -0.45, 0.1); g.add(haloDisc);
+        for (let i = 0; i < 8; i++) {
+          const a = Math.PI + (i + 0.5) / 8 * Math.PI;
+          g.add(M(gK(0.17, 0.5, 4), mat(0xfff2cc, 1.3), [Math.cos(a) * 1.95, -0.45 + Math.sin(a) * 1.95, 0.4], [0, 0, a + Math.PI / 2]));
+        }
+        for (let i = 0; i < 4; i++) {
+          g.add(M(gK(0.14, 0.42, 4), mat(0xfff2cc, 1.3), [-1.05 + i * 0.7, -0.75, 0.4], [Math.PI, 0, 0]));
+        }
+        // Smoke: dark wisps below the grin, gold sparkles drifting in it.
+        const smoke = (x, y, z, r, o = 0.55) => { const s = M(gS(r), mat(0x1a1426, 0.25, { transparent: true, opacity: o }), [x, y, z]); s.scale.set(1.5, 0.55, 0.8); g.add(s); };
+        smoke(-0.9, -2.6, -0.2, 0.7);
+        smoke(0.7, -2.9, 0.1, 0.85);
+        smoke(0.1, -3.3, -0.3, 0.6, 0.45);
+        [[-1.3, -2.4, 0.3], [1.2, -2.6, -0.2], [0.2, -3.5, 0.2], [-0.5, -2.9, 0.4]].forEach(([x, y, z]) => g.add(M(gS(0.07), gold(1.5), [x, y, z])));
         // Sniper rifle: long barrel, scope, glowing muzzle.
         g.add(M(gC(0.13, 0.13, 3.4, 10), dark(0xcccccc), [0, 0.3, 1.6], [Math.PI / 2, 0, 0]));
         g.add(M(gB(0.34, 0.22, 0.7), dark(0x2a0b3f), [0, 0.55, 1.2]));
@@ -201,7 +317,7 @@ const W=(id,o)=>({id,difficulty:id,enemies:ENEMY_DEFS[id],story:STORY[id],primar
 export const DREAMWORLD={
   name:'xFactor in Dreamworld',
   worlds:{
-    1:W(1,{name:"Burrow Floor",bossName:"THE OBSIDIAN AUTOMATON",primaryHex:'#ff007f',secondaryHex:'#00f3ff',fogColor:0x070210,weaponName:'Tier 1: Dual X-Shuriken • single shot',baseSpeed:0.0065,landmarkStyle:'cards',tuning:{fogDensity:0.016}}),
+    1:W(1,{name:"Burrow Floor",bossName:"THE OBSIDIAN AUTOMATON",primaryHex:'#ff007f',secondaryHex:'#00f3ff',fogColor:0x070210,weaponName:'Tier 1: Dual X-Shuriken • single shot',baseSpeed:0.0065,landmarkStyle:'cards',tuning:{fogDensity:0.016,enemyFireScale:0.55,wakeLead:0.08,engageRange:55},track:{kind:'spiral',hills:4,wobble:22},unlock:[0,0.2,0.38,0.38,0.58]}),
     2:W(2,{name:'Neon Void',bossName:'CYBER-LEVIATHAN OVERMIND',primaryHex:'#00f3ff',secondaryHex:'#ff007f',fogColor:0x020814,weaponName:'Tier 2: Twin Plasma X-Cutters • dual spread',baseSpeed:0.0072,landmarkStyle:'towers',track:{kind:'figure8'},tuning:{waveSize:3,enemyCount:33,fogDensity:0.018},unlock:[0,0.12,0.28,0.45],bossRules:{hpBase:85,shot:'fan5'},bossArchetype:{dmg:20,cd:1.4}}),
     3:W(3,{name:'Clockwork Tower',bossName:'CHRONOS PENDULUM TITAN',primaryHex:'#ffaa00',secondaryHex:'#ff0055',fogColor:0x110802,weaponName:'Tier 3: Chrono-Burst X-Glaive • triple + splash',baseSpeed:0.0080,landmarkStyle:'gears',track:{kind:'ascent',rise:70},tuning:{waveSize:5,enemyCount:35,fogDensity:0.016},ambushes:[{a:0.35,b:0.45,timeout:16}],bossRules:{shot:'fan5'}}),
     4:W(4,{name:'Monolith',bossName:'OMEGA TESSERACT SERAPH',primaryHex:'#b700ff',secondaryHex:'#00f3ff',fogColor:0x060012,weaponName:'Tier 4: Omega Hyper-X • triple, piercing, homing',baseSpeed:0.0088,landmarkStyle:'shards',track:{kind:'ascent',rise:120,turns:4},tuning:{waveSize:5,enemyCount:40,fogDensity:0.017},ambushes:[{a:0.3,b:0.38,timeout:18},{a:0.6,b:0.68}],bossRules:{hpBase:34,shot:'ring'},rules:{damageScale:1.15}})

@@ -116,7 +116,7 @@ const quest1 = {
     { id: 'wheels', type: 'collect', count: 2, label: 'Find 2 cart wheels', item: { shape: 'wheel' }, unlocks: 'cart-base' },
     { id: 'doorknob', type: 'talk', label: 'Talk to the Doorknob', requires: ['wheels'], npc: { name: 'The Doorknob' }, at: [[-14, -8]] },
     { id: 'lantern', type: 'collect', label: 'Find the lantern', requires: ['doorknob'], item: { shape: 'lamp' }, unlocks: 'ability-lantern' },
-    { id: 'cart', type: 'activate', label: 'Assemble the cart', requires: ['wheels', 'lantern'], at: [[6, 0]] },
+    { id: 'cart', type: 'activate', label: 'Assemble the cart', requires: ['wheels', 'lantern'], at: [[11.5, 0]] },
     signObj(1),
   ],
   story: { speakers: SPEAKERS, minGap: 3, lines: [
@@ -148,7 +148,7 @@ const quest2 = {
     { id: 'doorknob', type: 'talk', optional: true, label: 'Talk to the Doorknob', npc: { name: 'The Doorknob' }, at: [[14, 10]] },
     { id: 'beacon', type: 'reach', label: 'Reach the beacon', requires: ['coils'], at: [[0, -16]] },
     { id: 'lever', type: 'collect', label: 'Find the brake lever', requires: ['beacon'], item: { shape: 'lever' }, unlocks: 'ability-brake' },
-    { id: 'cart', type: 'activate', label: 'Fit the new parts', requires: ['lever'], at: [[6, 0]] },
+    { id: 'cart', type: 'activate', label: 'Fit the new parts', requires: ['lever'], at: [[11.5, 0]] },
     signObj(2),
   ],
   story: { speakers: SPEAKERS, minGap: 3, lines: [
@@ -174,7 +174,7 @@ const quest3 = {
     { id: 'doorknob', type: 'talk', optional: true, label: 'Talk to the Doorknob', npc: { name: 'The Doorknob' }, at: [[-14, 10]] },
     { id: 'pendulum', type: 'talk', label: 'Talk to the Pendulum', requires: ['gears'], npc: { name: 'The Pendulum' }, at: [[12, -10]] },
     { id: 'mirror', type: 'collect', label: 'Take the mirror shard', requires: ['pendulum'], item: { shape: 'shard' }, unlocks: 'ability-shield' },
-    { id: 'cart', type: 'activate', label: 'Fit the shield', requires: ['mirror'], at: [[6, 0]] },
+    { id: 'cart', type: 'activate', label: 'Fit the shield', requires: ['mirror'], at: [[11.5, 0]] },
     signObj(3),
   ],
   story: { speakers: SPEAKERS, minGap: 3, lines: [
@@ -199,7 +199,7 @@ const quest4 = {
     // fixture: optional, no requires, so he never gates or blocks progress.
     { id: 'doorknob', type: 'talk', optional: true, label: 'Talk to the Doorknob', npc: { name: 'The Doorknob' }, at: [[14, -12]] },
     { id: 'summit', type: 'reach', label: 'Reach the summit door', requires: ['coil'], at: [[0, -20]] },
-    { id: 'cart', type: 'activate', label: 'Light the engine', requires: ['summit'], at: [[6, 0]] },
+    { id: 'cart', type: 'activate', label: 'Light the engine', requires: ['summit'], at: [[11.5, 0]] },
     signObj(4),
   ],
   story: { speakers: SPEAKERS, minGap: 3, lines: [
