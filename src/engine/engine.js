@@ -171,6 +171,7 @@ export class Omni3DEngine {
     rig.add(this._buildChibiEgo());
     const lamp=new THREE.PointLight(0xff007f,5,14,1); lamp.position.set(0,1,1); rig.add(lamp);
     rig.visible=false; this.scene.add(rig); this.tpRig=rig;
+    this._collectCartGlow(); // rig is built after _buildCart, so re-collect
   }
   // Chibi Ego, same look as the Mirror Hub character (hub.js): big round
   // head, pink/black horizontally striped beanie, two glowing pink X eyes,
@@ -955,7 +956,7 @@ export class Omni3DEngine {
     // Cinematic invulnerability: never die during the level intro or the
     // boss outro (the first enemies wake ~2.3s in, inside the intro window).
     if((this.intro&&this.intro.active)||this.outro) return;
-    if(this.shieldUntil>performance.now()){ this.shieldUntil=0; this._emit('shield',{}); this._emitHud('SHIELD ABSORBED',false); return; }
+    if(this.shieldUntil>performance.now()){ this.shieldUntil=0; this._shieldFlareUntil=performance.now()+700; this._emit('shield',{}); this._emitHud('SHIELD ABSORBED',false); return; }
     dmg*=this.cfg.rules.damageScale; this.health=Math.max(0,this.health-dmg); this.combo=1; this._emit('damage',{amount:dmg,health:this.health});
     if(src){ const now=performance.now()/1000; this.lastHit={pos:src.clone(),t:now}; this.hitFocus={pos:src.clone(),until:now+1.5}; } // camera swings to whatever hit you
     this.recoilVel.set((Math.random()-0.5)*16,(Math.random()-0.5)*16,6);
@@ -1066,7 +1067,35 @@ export class Omni3DEngine {
     if(R.scoring){ const o=R.scoring({kind:u.kind,boss:u.isBoss,base,combo:this.combo,difficulty:this.cfg.difficulty,value:v},this); if(typeof o==='number') v=o; }
     return v;
   }
-  _buildCart(){ const parts=this.cfg.cartParts; if(parts&&parts.length) this.cockpit.add(buildCartParts(parts,this.cfg.primaryColor,this.cfg.secondaryColor)); }
+  _buildCart(){ const parts=this.cfg.cartParts; if(parts&&parts.length) this.cockpit.add(buildCartParts(parts,this.cfg.primaryColor,this.cfg.secondaryColor)); this._collectCartGlow(); }
+  /** Collect the cart's ability-glow materials (tagged in cart.js) from the
+   * cockpit cart + the third-person rig, so ability state can brighten
+   * them: brake-glow rings flare while braking, exhaust tips brighten in
+   * overdrive, shield rings flare when a hit is absorbed. */
+  _collectCartGlow(){
+    this._cartGlow={brake:[],overdrive:[],shieldRing:[],shieldX:[]};
+    const seen=new Set();
+    for(const root of [this.cockpit,this.tpRig]){
+      if(!root) continue;
+      root.traverse((o)=>{ if(!o.material) return; const mats=Array.isArray(o.material)?o.material:[o.material];
+        for(const mt of mats){ if(!mt||!mt.userData||seen.has(mt)) continue;
+          if(mt.userData.brakeGlow) this._cartGlow.brake.push(mt);
+          if(mt.userData.overdriveGlow) this._cartGlow.overdrive.push(mt);
+          if(mt.userData.shieldRing){ this._cartGlow.shieldRing.push(mt); if(mt.userData.shieldRingBase===undefined) mt.userData.shieldRingBase=mt.opacity; }
+          if(mt.userData.shieldX) this._cartGlow.shieldX.push(mt);
+          if(mt.userData.brakeGlow||mt.userData.overdriveGlow||mt.userData.shieldRing||mt.userData.shieldX) seen.add(mt);
+        } });
+    }
+  }
+  _updateCartGlow(){
+    const now=performance.now(), cg=this._cartGlow; if(!cg) return;
+    const brakeSt=this.abilityState.brake, braking=!!(brakeSt&&brakeSt.until&&now<brakeSt.until);
+    for(const mt of cg.brake) mt.emissiveIntensity=braking?2.2:0.8;
+    for(const mt of cg.overdrive) mt.emissiveIntensity=this.overdrive?2.6:1.6;
+    const flaring=now<(this._shieldFlareUntil||0);
+    for(const mt of cg.shieldRing) mt.opacity=flaring?0.95:mt.userData.shieldRingBase;
+    for(const mt of cg.shieldX) mt.emissiveIntensity=flaring?3.2:1.8;
+  }
   /** Trigger an unlocked ability (see abilities.js). Returns false if locked or cooling down. */
   useAbility(id){
     const A=ABILITIES[id], now=performance.now(); if(!A||!this.cfg.abilities.includes(id)||this.finished) return false;
@@ -1227,6 +1256,7 @@ export class Omni3DEngine {
 
       this.physics.step(dt);
       this._tickAbilities();
+      this._updateCartGlow();
       this.plugins.forEach(p=>p.update&&p.update(dt,this));
 
       for(let i=this.projectiles.length-1;i>=0;i--){

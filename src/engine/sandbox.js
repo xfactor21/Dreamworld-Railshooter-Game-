@@ -224,11 +224,18 @@ export class SandboxScene {
     this.speed = 0; this.steer = 0; this.throttle = 0; this.keys = {};
     this.drifting = false; this.driftCharge = 0; this.boostT = 0;
     this.camMode = 'chase';
+    // Shield (sandbox test ability): the cart carries the story Mirror
+    // Shield (1 charge, 8s recharge); the Shield Booster part makes it
+    // 2 charges, 4s each. testShieldHit() (dev panel / T) fires a test hit
+    // so Chris can watch the shield absorb it (no enemies in the sandbox).
+    this.shieldMax = 1; this.shieldCharges = 1; this.shieldRechargeT = 0; this.shieldFlareUntil = 0;
+    this._throttle = 0; this._braking = false;
     this.inRoom = false; this._portalCooldown = 0;
     this._hudT = 0;
 
     this._buildWorld(); this._buildTown(); this._buildTrack(); this._buildOutskirts();
     this._buildPortals(); this._buildParts(); this._buildCart(); this._buildRoom();
+    this._refreshShield(); // a loaded save with the Shield Booster gets 2 charges
     this._bind(); this._loop();
   }
 
@@ -474,18 +481,66 @@ export class SandboxScene {
     }
   }
 
-  // ---- the cart: the full workshop go-kart (all parts on) + seated Ego
+  // ---- the cart: the full workshop go-kart (all story parts on) + seated
+  // Ego. Rebuilt whenever a sandbox part is collected, so the new part's
+  // visual + effect appear on the cart immediately (no need to return to
+  // a builder — the Dream Central cart-builder wiring is a later build).
   _buildCart() {
     this.cartGroup = new THREE.Group();
-    const parts = buildCartParts(['frame', 'wheels', 'lantern', 'brake', 'shield', 'engine'], PINK_DK, CYAN, { baseCart: true });
+    this.scene.add(this.cartGroup);
+    this._rebuildCart();
+  }
+  _rebuildCart() {
+    // Dispose the old cart's GPU resources before clearing it.
+    this.cartGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((mm) => { if (mm.map) mm.map.dispose(); mm.dispose(); }); });
+    this.cartGroup.clear();
+    const parts = buildCartParts(['frame', 'wheels', 'lantern', 'brake', 'shield', 'engine'], PINK_DK, CYAN, { baseCart: true, sandboxParts: [...this.collected] });
     this.cartGroup.add(parts);
+    this.cartFx = parts.userData.fx || {};
     const ego = buildSeatedEgo();
     ego.position.set(0, -0.72, 0.15);
     this.cartGroup.add(ego);
     this.ego = ego;
-    // Wheel line local y=-1.4, radius 0.45 -> group y 1.85 puts the tyres on the ground.
-    this.cartGroup.position.set(this.pos.x, 1.85, this.pos.z);
-    this.scene.add(this.cartGroup);
+    // Wheel line local y=-1.4, radius 0.45 -> group y 1.85 puts the tyres
+    // on the ground. Racing Tires sit a fraction lower (1.82).
+    this.cartBaseY = this.collected.has('tires') ? 1.82 : 1.85;
+    this.cartGroup.position.set(this.pos.x, this.cartBaseY, this.pos.z);
+  }
+  /** Shield max/charges follow the collected parts (Shield Booster = 2). */
+  _refreshShield() {
+    const max = this.collected.has('shield') ? 2 : 1;
+    if (max > this.shieldMax) this.shieldCharges = Math.min(this.shieldCharges + 1, max); // the new charge is ready
+    this.shieldMax = max;
+    this.shieldCharges = Math.min(this.shieldCharges, max);
+  }
+  /** Dev-mode test hit (dev panel button or T): fires one hit at the cart
+   * so Chris can watch the shield absorb it. No enemies in the sandbox. */
+  testShieldHit() {
+    const now = performance.now();
+    if (this.shieldCharges > 0) {
+      this.shieldCharges -= 1;
+      this.shieldFlareUntil = now + 700;
+      if (this.cb.onMessage) this.cb.onMessage(`Shield absorbed the test hit! (${this.shieldCharges}/${this.shieldMax} charges left)`);
+      try { this.audio.playChime(); } catch { /* no audio */ }
+    } else {
+      this.shieldFlareUntil = now + 300;
+      if (this.cb.onMessage) this.cb.onMessage('Shield DOWN — the test hit got through! Wait for it to recharge.');
+    }
+  }
+  /** Clear all 8 sandbox parts (dev panel) — the hunt starts over. Never
+   * touches the main save (dreamworld-save-v1). */
+  clearParts() {
+    this.collected = new Set();
+    this.dev = { ...loadSandboxDev(), parts: [] };
+    saveSandboxDev(this.dev);
+    // Restore the part meshes too — _collectPart hides them (found=true,
+    // visible=false) and the pickup loop skips found parts, so without this
+    // the hunt could never be re-run after a clear.
+    for (const p of this.partMeshes) { p.found = false; p.group.visible = true; }
+    this.shieldCharges = 1; this.shieldRechargeT = 0;
+    this._refreshShield();
+    this._rebuildCart();
+    if (this.cb.onMessage) this.cb.onMessage('Sandbox parts cleared — the hunt starts over (0/8).');
   }
 
   // ---- Real World placeholder room (the real scene does not exist yet).
@@ -527,6 +582,7 @@ export class SandboxScene {
       this.keys[k] = true;
       if (k === 'r') this.resetCart();
       if (k === 'c') this.toggleCamera();
+      if (k === 't') this.testShieldHit(); // dev-mode shield test hit
     };
     this._ku = (e) => { this.keys[e.key.toLowerCase()] = false; };
     addEventListener('keydown', this._kd);
@@ -553,6 +609,7 @@ export class SandboxScene {
       speedKmh: Math.round(Math.abs(this.speed) * 3.6), zone: this._zone(), camera: this.camMode,
       inRoom: this.inRoom, drifting: this.drifting, boosting: this.boostT > 0,
       partsFound: [...this.collected], partsTotal: SANDBOX_PARTS.length,
+      shield: { charges: this.shieldCharges, max: this.shieldMax },
     };
   }
 
@@ -593,6 +650,9 @@ export class SandboxScene {
     this.collected.add(p.id);
     this.dev = { ...loadSandboxDev(), parts: [...this.collected] };
     saveSandboxDev(this.dev);
+    // The new part's visual + effect appear on the cart immediately.
+    this._refreshShield();
+    this._rebuildCart();
     try { this.audio.playPickup(); } catch { /* no audio */ }
     if (this.cb.onPart) this.cb.onPart({ id: p.id, name: p.name, desc: p.desc, found: this.collected.size, total: SANDBOX_PARTS.length });
     if (this.collected.size === SANDBOX_PARTS.length) {
@@ -619,6 +679,39 @@ export class SandboxScene {
     if (this.cb.onPortal) this.cb.onPortal(p.id);
   }
 
+  /** Animate the cart's fitted-part effects each frame: exhaust flames on
+   * hard acceleration, underglow pulsing with speed, shield rings flaring
+   * on a test hit, brake-glow rings flaring while braking. The refs live
+   * on the cart group's userData.fx (see cart.js). */
+  _updateCartFx(dt, el) {
+    const fx = this.cartFx || {};
+    const now = performance.now();
+    if (fx.flames && fx.flames.length) {
+      const on = (this.collected.has('exhaust') || this.collected.has('turbo')) && (this._throttle || 0) > 0 && Math.abs(this.speed) > 2;
+      const both = this.collected.has('exhaust') && this.collected.has('turbo');
+      const target = on ? (both ? 1.4 : 1) * (0.85 + 0.3 * Math.sin(el * 40)) : 0;
+      for (const f of fx.flames) {
+        const s = f.scale.x + (target - f.scale.x) * Math.min(1, dt * 12);
+        f.scale.setScalar(Math.max(0.001, s));
+      }
+    }
+    if (fx.underglowDisc && this.collected.has('underglow')) {
+      fx.underglowDisc.opacity = 0.18 + 0.06 * Math.sin(el * 3) + 0.04 * Math.min(1, Math.abs(this.speed) / 38);
+    }
+    if (fx.shieldRings && fx.shieldRings.length) {
+      const flaring = now < this.shieldFlareUntil;
+      const base = this.collected.has('shield') ? [0.7, 0.55, 0.3] : [0.55, 0.4];
+      fx.shieldRings.forEach((mat, i) => {
+        const b = base[i] ?? 0.3;
+        mat.opacity = flaring ? Math.min(1, b + 0.45) : b + 0.06 * Math.sin(el * 2 + i);
+      });
+      if (fx.shieldX) fx.shieldX.emissiveIntensity = flaring ? 3.2 : (this.collected.has('shield') ? 2.4 : 1.8);
+    }
+    if (fx.brakeGlow && fx.brakeGlow.length) {
+      for (const mat of fx.brakeGlow) mat.emissiveIntensity = this._braking ? 2.2 : 0.8;
+    }
+  }
+
   _loop() {
     const tick = () => {
       this.raf = requestAnimationFrame(tick);
@@ -633,11 +726,20 @@ export class SandboxScene {
         if (k.a || k.arrowleft) steer = -1;
         if (k.d || k.arrowright) steer = 1;
         const wantDrift = !!(k[' '] || this.touchDrift);
-        // ---- arcade physics
+        // ---- arcade physics (sandbox tuning, BUILD 0.04 — see build
+        // notes for the numbers). Turbo Engine x1.30 top speed; Neon
+        // Underglow x1.08; Spoiler Wing x1.05 on the track only + steadier
+        // off-road (bump x0.4); Exhaust Tips +21% launch acceleration.
+        const sb = this.collected, hasSb = (id) => sb.has(id);
         const surface = this._surfaceAt(this.pos.x, this.pos.z);
-        let top = surface === 'track' ? 38 : surface === 'town' ? 22 : 16;
+        let topMult = 1;
+        if (hasSb('turbo')) topMult *= 1.30;
+        if (hasSb('underglow')) topMult *= 1.08;
+        let top = (surface === 'track' ? 38 : surface === 'town' ? 22 : 16) * topMult;
+        if (surface === 'track' && hasSb('spoiler')) top *= 1.05;
         if (this.boostT > 0) { top += 12; this.boostT -= dt; }
-        if (throttle > 0) this.speed += 14 * dt;
+        const accel = hasSb('exhaust') ? 17 : 14;
+        if (throttle > 0) this.speed += accel * dt;
         else if (throttle < 0) this.speed += this.speed > 0.5 ? -22 * dt : -8 * dt;
         else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 6 * dt);
         this.speed -= this.speed * 0.35 * dt; // rolling drag
@@ -645,10 +747,23 @@ export class SandboxScene {
         if (this.speed < -9) this.speed = -9;
         this.drifting = wantDrift && Math.abs(this.speed) > 8 && steer !== 0;
         if (this.drifting) this.driftCharge = Math.min(1.5, this.driftCharge + dt);
-        else if (this.driftCharge > 0.6) { this.boostT = 1.2; this.driftCharge = 0; }
+        else if (this.driftCharge > (hasSb('tires') ? 0.45 : 0.6)) { this.boostT = 1.2; this.driftCharge = 0; }
         else this.driftCharge = 0;
+        // Racing Tires: sharper steering (x1.08) + tighter drift (turn
+        // 1.55 -> 1.30, faster recovery into boost). Chrome Rims: a little
+        // sharper still (x1.05).
+        const steerRate = 1.9 * (hasSb('tires') ? 1.08 : 1) * (hasSb('rims') ? 1.05 : 1);
         const steerAuthority = THREE.MathUtils.clamp(Math.abs(this.speed) / 8, 0, 1);
-        this.heading += steer * 1.9 * dt * steerAuthority * Math.sign(this.speed || 1) * (this.drifting ? 1.55 : 1);
+        this.heading += steer * steerRate * dt * steerAuthority * Math.sign(this.speed || 1) * (this.drifting ? (hasSb('tires') ? 1.30 : 1.55) : 1);
+        this._throttle = throttle;
+        this._braking = throttle < 0 && this.speed > 0.5;
+        // ---- shield recharge (1 charge / 8s, or 2 charges / 4s with the
+        // Shield Booster). Charges refill one at a time while driving.
+        if (this.shieldCharges < this.shieldMax) {
+          this.shieldRechargeT += dt;
+          const perCharge = this.collected.has('shield') ? 4 : 8;
+          if (this.shieldRechargeT >= perCharge) { this.shieldCharges += 1; this.shieldRechargeT = 0; }
+        } else this.shieldRechargeT = 0;
         const fwdX = Math.sin(this.heading), fwdZ = Math.cos(this.heading);
         this.pos.x += fwdX * this.speed * dt;
         this.pos.z += fwdZ * this.speed * dt;
@@ -677,8 +792,11 @@ export class SandboxScene {
         }
       }
       // ---- visuals (run even while paused so the scene stays alive)
-      const bump = !this.paused && this._surfaceAt(this.pos.x, this.pos.z) === 'offroad' ? Math.abs(Math.sin(el * 13)) * 0.1 * Math.min(1, Math.abs(this.speed) / 16) : 0;
-      this.cartGroup.position.set(this.pos.x, 1.85 + bump, this.pos.z);
+      // Spoiler Wing: downforce steadies the cart off-road (bump x0.4).
+      const bumpBase = !this.paused && this._surfaceAt(this.pos.x, this.pos.z) === 'offroad' ? Math.abs(Math.sin(el * 13)) * 0.1 * Math.min(1, Math.abs(this.speed) / 16) : 0;
+      const bump = bumpBase * (this.collected.has('spoiler') ? 0.4 : 1);
+      this.cartGroup.position.set(this.pos.x, this.cartBaseY + bump, this.pos.z);
+      this._updateCartFx(dt, el);
       this.cartGroup.rotation.y = Math.PI + this.heading;
       this.cartGroup.rotation.z = -this.steer * 0.05 * Math.min(1, Math.abs(this.speed) / 20);
       if (this.ego) this.ego.rotation.y = this.steer * 0.12;

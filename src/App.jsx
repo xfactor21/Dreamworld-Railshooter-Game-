@@ -136,7 +136,7 @@ function SplashScreen({ onDone }) {
   );
 }
 
-const BUILD = '0.03'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+const BUILD = '0.04'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
 // hot-swap from the stand-in the moment the rig is ready. One-shot promise:
 // it is cleared once a rig is consumed or disposed, because a rig's
@@ -1216,7 +1216,7 @@ export default function App() {
               <p className="text-[10px] font-black tracking-widest text-[#ff2e9a] uppercase">Nightmare Town • Sandbox — dev only</p>
               <p className="text-2xl font-mono font-black text-white leading-none">{sandboxHud ? `${sandboxHud.speedKmh} km/h` : '— km/h'}</p>
               <p className="text-xs text-[#00f3ff] font-bold">{sandboxHud ? sandboxHud.zone : 'Town Plaza'}</p>
-              <p className="text-[11px] text-gray-300">Parts: <b className="text-[#ff2e9a]">{sandboxHud ? sandboxHud.partsFound.length : 0}/8</b>{sandboxHud && sandboxHud.drifting ? ' • DRIFT!' : ''}{sandboxHud && sandboxHud.boosting ? ' • BOOST!' : ''}</p>
+              <p className="text-[11px] text-gray-300">Parts: <b className="text-[#ff2e9a]">{sandboxHud ? sandboxHud.partsFound.length : 0}/8</b>{sandboxHud && sandboxHud.shield ? ` • Shield: ${'●'.repeat(sandboxHud.shield.charges)}${'○'.repeat(Math.max(0, sandboxHud.shield.max - sandboxHud.shield.charges))}` : ''}{sandboxHud && sandboxHud.drifting ? ' • DRIFT!' : ''}{sandboxHud && sandboxHud.boosting ? ' • BOOST!' : ''}</p>
             </div>
             <div className="flex gap-2 pointer-events-auto hud-interactive">
               {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-amber-400/50 text-amber-300 text-xs font-bold">⚙ DEV</button>}
@@ -1304,6 +1304,11 @@ export default function App() {
               <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest pt-2">Sandbox — hidden dev world</p>
               <button onClick={() => { setDevPanelOpen(false); enterSandbox(); }} className="w-full py-3 rounded-xl border border-[#ff2e9a]/60 bg-[#ff2e9a]/15 text-sm font-black tracking-widest">🏁 SANDBOX — NIGHTMARE TOWN</button>
               <p className="text-[10px] text-gray-500">Free-roam driving, 4 portals to real places, 8 hidden cart parts. Dev mode only — nobody else sees it.</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button disabled={screen !== 'sandbox'} onClick={() => sandboxRef.current?.testShieldHit()} className="py-2.5 rounded-xl border border-[#ff007f]/50 bg-[#ff007f]/10 text-[11px] font-black disabled:opacity-40">🛡 TEST SHIELD HIT</button>
+                <button onClick={() => { const sb = sandboxRef.current; if (sb) sb.clearParts(); else { try { localStorage.setItem('dreamworld-sandbox-dev-v1', JSON.stringify({ parts: [], guideDismissed: false })); } catch { /* ignore */ } } }} className="py-2.5 rounded-xl border border-white/20 bg-white/5 text-[11px] font-black">CLEAR SANDBOX PARTS</button>
+              </div>
+              <p className="text-[10px] text-gray-500">Test hit fires one hit at the cart (also key T in the sandbox) — watch the shield absorb it. Shield: 1 charge, 8s recharge; with the Shield Booster part, 2 charges, 4s each. Clear parts resets the 8-part hunt (0/8) without touching the main save.</p>
             </div>
             <div className="space-y-2">
               <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Flow</p>
