@@ -14,6 +14,7 @@ import { buildCartParts } from './cart.js';
 import { TRACKS, registerTrack } from './tracks.js';
 import { SHOTS, PROJECTILES, registerShot, registerProjectile } from './shots.js';
 import { PostFX } from './postfx.js';
+import { applyDifficultyToConfig } from './difficulty.js';
 
 // Enemy roles (ring color on each enemy tells you its role)
 export const ARCH={
@@ -56,12 +57,17 @@ export function resolveConfig(c={}){
   const enemies=c.enemies||GENERIC_ENEMIES;
   if(!enemies.grunts||!enemies.grunts.length||!enemies.boss) throw new Error('Omni3D: config.enemies needs {grunts:[{name,kind,build}...], boss:{name,build}}');
   const archetypes={}; for(const k of new Set([...Object.keys(ARCH),...Object.keys(c.archetypes||{})])) archetypes[k]={...(ARCH[k]||ARCH.shooter),...((c.archetypes||{})[k]||{})};
-  return {...c,id:c.id??difficulty,difficulty,name:c.name||'Untitled World',bossName:c.bossName||enemies.boss.name,
+  const cfg={...c,id:c.id??difficulty,difficulty,name:c.name||'Untitled World',bossName:c.bossName||enemies.boss.name,
     primaryColor,secondaryColor,primaryHex:c.primaryHex||hex(primaryColor),secondaryHex:c.secondaryHex||hex(secondaryColor),
     fogColor:c.fogColor??0x05010d,baseSpeed:c.baseSpeed??0.0065,enemies,archetypes,
     weapon:{...(WEAPONS[Math.min(4,Math.max(1,difficulty))]),...(c.weapon||{})},
     tuning:{...TUNING,...(QUALITY[c.quality]||QUALITY.high),...(c.tuning||{})},track:{...TRACK,...(c.track||{})},abilities:c.abilities||[],cartParts:c.cartParts||[],rules:{...RULES,...(c.rules||{}),healOnKill:{...RULES.healOnKill,...((c.rules||{}).healOnKill||{})},score:{...RULES.score,...((c.rules||{}).score||{})}},bossRules:{...BOSS,...(c.bossRules||{})},ambushes:c.ambushes||AMBUSHES,unlock:c.unlock||[0,0.2,0.38,0.58],
     settings:c.settings||{invertX:true,invertY:true,sensitivity:1,assist:0.4,muted:false,controlMode:'cinematic',autoFire:true,warnings:true}};
+  // Difficulty mode (Easy / Medium / Hard — see difficulty.js): scales enemy
+  // count / HP / damage / fire rate / orb speed / engage range and the damage
+  // the player takes. Medium is the baseline (all multipliers 1.0).
+  if(c.difficultyMode) applyDifficultyToConfig(cfg,c.difficultyMode);
+  return cfg;
 }
 
 export class Omni3DEngine {
@@ -973,6 +979,10 @@ export class Omni3DEngine {
   pause(){ this.paused=true; this._emit('pause'); }
   resume(){ this.paused=false; this._emit('resume'); }
   setTimeScale(s){ this.timeScale=Math.max(0,s); }
+  /** Change difficulty live (see difficulty.js). Fire rate, orb speed,
+   * engage range and damage taken apply immediately; enemy health + count
+   * apply to enemies spawned after the call (i.e. the next ride). */
+  setDifficultyMode(mode){ applyDifficultyToConfig(this.cfg,mode); }
   /** Dev mode (testing only — see devmode.js). All inert unless dev is on. */
   setDevGod(on){ this.dev.god=!!on; }
   setDevNoAttack(on){ this.dev.noAttack=!!on; }

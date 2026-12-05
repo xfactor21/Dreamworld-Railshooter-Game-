@@ -8,7 +8,8 @@ import hubB64 from './assets/dreamworld-hub-ghostx.mp3.b64?raw';
 import splashHB64 from './assets/dreamworld-splash-v3.mp4.b64?raw';
 import splashVB64 from './assets/dreamworld-splash-v3-vertical.mp4.b64?raw';
 import { VOICE_CLIPS } from './engine/voiceClips.js';
-import { loadDev, saveDev, DEV_SPEEDS } from './engine/devmode.js';
+import { loadDev, saveDev, DEV_SPEEDS, DEV_TAP_COUNT, DEV_TAP_WINDOW_MS } from './engine/devmode.js';
+import { loadDifficulty, saveDifficulty, DIFFICULTIES, DIFFICULTY_IDS } from './engine/difficulty.js';
 import { SandboxScene, loadSandboxDev, saveSandboxDev } from './engine/sandbox.js';
 
 // Menu wordmark: Chris's "xFactor in Dreamworld" art, white-keyed to transparent
@@ -135,7 +136,7 @@ function SplashScreen({ onDone }) {
   );
 }
 
-const BUILD = '0.02'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+const BUILD = '0.03'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
 // hot-swap from the stand-in the moment the rig is ready. One-shot promise:
 // it is cleared once a rig is consumed or disposed, because a rig's
@@ -510,15 +511,34 @@ export default function App() {
   };
   const goCards = (segments, next, opts = {}) => { if (devRef.current.enabled && devRef.current.skipCutscenes) { continueAfterCards(next, opts); return; } setCards({ segments, next }); setScreen('cards'); };
   const segDay = (n) => ({ cutscene: NIGHTS[n].day.cutscene, beats: NIGHTS[n].day.beats }), segIntro = (n) => ({ cutscene: NIGHTS[n].cutscene, beats: NIGHTS[n].intro }), segOutro = (n) => (NIGHTS[n].outro.length ? [{ cutscene: { id: `n${n + 1}-outro` }, beats: NIGHTS[n].outro }] : []); // S4: outros get a clip id too (n1-outro-1, …)
+  // Difficulty (Easy / Medium / Hard — Chris, Dec 5): picked after the title
+  // screen, before the cutscenes, on a NEW game only; a Continue resumes on
+  // the stored difficulty. Always changeable in Settings / the pause menu.
+  const [difficulty, setDifficultyState] = useState(loadDifficulty);
+  const difficultyRef = useRef(difficulty); difficultyRef.current = difficulty;
+  const changeDifficulty = (m) => {
+    const mode = DIFFICULTIES[m] ? m : 'medium';
+    difficultyRef.current = mode; setDifficultyState(mode); saveDifficulty(mode);
+    // Live engine: fire rate / orb speed / engage range / damage taken apply
+    // right away; enemy health + count apply on the next ride (see difficulty.js).
+    if (engineRef.current) engineRef.current.setDifficultyMode(mode);
+  };
+  // Fresh story start (after the difficulty pick): day card, prologue, intro,
+  // then the quest hub for Night 1.
+  const startStoryFresh = () => {
+    setMode('story'); setNight(0); setOwnedBoth(['sign-1']); setLine(null);
+    goCards([segDay(0), { cutscene: PROLOGUE.cutscene, beats: PROLOGUE.beats }, segIntro(0)], 'quest', { night: 0 });
+  };
   const beginStory = (resume) => {
     if (resume && resume.completed) { beginStory(null); return; } // story finished: PLAY AGAIN starts fresh
     if (resume && resume.pendingOffer) { // won a night, quit before picking the upgrade: offer it first, then continue
       setMode('story'); setNight(resume.night - 1); setOwnedBoth(resume.owned); setLine(null);
       setOffer(resume.pendingOffer); setScreen('upgrade'); return;
     }
-    const n = resume ? resume.night : 0, first = !resume, o = resume ? resume.owned : ['sign-1'];
+    if (!resume) { setScreen('difficulty'); return; } // NEW GAME: pick a difficulty first (title -> difficulty -> cutscenes)
+    const n = resume.night, o = resume.owned;
     setMode('story'); setNight(n); setOwnedBoth(o); setLine(null);
-    goCards(first ? [segDay(0), { cutscene: PROLOGUE.cutscene, beats: PROLOGUE.beats }, segIntro(0)] : [segIntro(n)], 'quest', { night: n });
+    goCards([segIntro(n)], 'quest', { night: n });
   };
   const pickUpgrade = (id) => { const nn = night + 1, o = [...ownedRef.current, id, `sign-${nn + 1}`]; setOwnedBoth(o); setNight(nn); persist(nn, o); goCards([...segOutro(night), segDay(nn), segIntro(nn)], 'quest', { night: nn }); };
   const [prompt, setPrompt] = useState(HUB_PROMPT);
@@ -541,10 +561,33 @@ export default function App() {
   const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, voice: true, allowSkip: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true, questControl: 'stick' });
   // Dev mode (testing only — see engine/devmode.js). Off by default; the
   // panel only exists while it is on, and nothing changes while it is off.
+  // Activation is HIDDEN: tap the settings (gear) icon 5 times fast (within
+  // ~3s) anywhere it appears — menu, in game, tavern, wherever — and dev mode
+  // turns on, adding a dev-settings button next to the settings button. Tap
+  // 5 times fast again (or the dev panel's TURN DEV MODE OFF) to turn it off.
   const [dev, setDev] = useState(loadDev);
   const devRef = useRef(dev); devRef.current = dev;
   const updateDev = (patch) => { const next = { ...devRef.current, ...patch }; devRef.current = next; setDev(next); saveDev(next); };
   const [devPanelOpen, setDevPanelOpen] = useState(false);
+  const devTapTimes = useRef([]);
+  const [devToast, setDevToast] = useState(null);
+  const devToastTimer = useRef(null);
+  const showDevToast = (t) => { setDevToast(t); clearTimeout(devToastTimer.current); devToastTimer.current = setTimeout(() => setDevToast(null), 3000); };
+  const toggleDev = () => {
+    const on = !devRef.current.enabled;
+    updateDev({ enabled: on });
+    if (!on) setDevPanelOpen(false);
+    showDevToast(on ? 'DEV MODE ON — dev settings added next to the settings button' : 'DEV MODE OFF');
+  };
+  // Call this from EVERY settings-icon tap (menu, in-game HUD, tavern, ...).
+  // A normal single tap still does its usual job (open settings / pause); the
+  // 5th rapid tap additionally flips dev mode on or off.
+  const onSettingsIconTap = () => {
+    const now = performance.now();
+    const recent = devTapTimes.current.filter((t) => now - t < DEV_TAP_WINDOW_MS);
+    recent.push(now); devTapTimes.current = recent;
+    if (recent.length >= DEV_TAP_COUNT) { devTapTimes.current = []; toggleDev(); }
+  };
   // Sandbox — Nightmare Town (hidden dev-mode world). sandboxReturnRef is the
   // screen to go back to on exit (landing by default; quest/hallway when
   // returning through a portal). Parts + guide state live in the separate
@@ -723,7 +766,7 @@ export default function App() {
       return () => { avatarCancelled = true; qs.dispose(); questRef.current = null; };
     }
     setHud(INIT_HUD);
-    const base = { ...WORLDS[level], settings: settingsRef.current };
+    const base = { ...WORLDS[level], settings: settingsRef.current, difficultyMode: difficultyRef.current };
     // Mirror runs carry the player's story upgrades: the lantern, other
     // abilities, weapon + stat upgrades and signs all ride along, minus
     // anything toggled off in mirror settings (mirrorOff / mirrorAllOff).
@@ -818,7 +861,7 @@ export default function App() {
             {save && !confirmNew && (save.completed
               ? <button onClick={() => startWithTransition(() => beginStory(null))} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">STORY COMPLETE • PLAY AGAIN</button>
               : <button onClick={() => startWithTransition(() => beginStory(save))} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">CONTINUE • NIGHT {save.night + 1}</button>)}
-            <button onClick={() => setScreen('settings')} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>SETTINGS</span></button>
+            <button onClick={() => { onSettingsIconTap(); setScreen('settings'); }} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>SETTINGS</span></button>
           </div>
           <div className="text-center space-y-2">
             {openMirrors.length === 0 ? (
@@ -834,10 +877,34 @@ export default function App() {
         </>
       )}
 
+      {screen === 'difficulty' && (
+        <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 py-12 g-bg max-w-md mx-auto">
+          <div className="text-center mt-6 space-y-2">
+            <p className="text-xs font-bold text-[#ff007f] tracking-widest">BEFORE THE DREAM BEGINS</p>
+            <h2 className="text-2xl font-black">CHOOSE YOUR DIFFICULTY</h2>
+            <p className="text-xs text-gray-400">You can change this anytime in Settings — even mid-game.</p>
+          </div>
+          <div className="w-full space-y-3">
+            {DIFFICULTY_IDS.map((id) => (
+              <button key={id} onClick={() => { changeDifficulty(id); startStoryFresh(); }} className={`w-full p-4 rounded-2xl border text-left active:scale-95 ${difficulty === id ? 'bg-[#ff007f]/20 border-[#ff007f]' : 'bg-[#110622] border-[#ff007f]/40'}`}>
+                <p className="font-black tracking-widest">{DIFFICULTIES[id].label}{difficulty === id ? ' ✓' : ''}</p>
+                <p className="text-xs text-gray-400 mt-1">{DIFFICULTIES[id].tagline}</p>
+              </button>
+            ))}
+          </div>
+          <button onClick={() => setScreen('landing')} className="w-full max-w-xs py-3.5 rounded-2xl bg-[#180a2e] border border-white/15 font-bold tracking-widest text-sm">BACK TO MENU</button>
+        </div>
+      )}
+
       {screen === 'settings' && (
         <div className="relative z-10 flex flex-col gap-6 h-full px-6 py-8 bg-[#05020a] max-w-md mx-auto overflow-y-auto">
           <div className="sticky top-0 z-10 -mx-6 px-6 pt-2 pb-3 bg-[#05020a] shrink-0 space-y-2">
-            <div className="flex items-center gap-4"><button onClick={() => setScreen('landing')} className="p-2.5 rounded-xl bg-[#140824] border border-[#00f3ff]/30 text-[#00f3ff]"><ArrowLeft className="w-5 h-5" /></button><h2 className="text-xl font-black tracking-wider">SETTINGS</h2></div>
+            <div className="flex items-center gap-4"><button onClick={() => setScreen('landing')} className="p-2.5 rounded-xl bg-[#140824] border border-[#00f3ff]/30 text-[#00f3ff]"><ArrowLeft className="w-5 h-5" /></button><h2 className="text-xl font-black tracking-wider">SETTINGS</h2>
+              {/* The settings gear is a dev-mode tap target too: 5 fast taps
+                  anywhere the gear appears toggles dev mode (see devmode.js). */}
+              <button onClick={onSettingsIconTap} aria-label="Settings" className="ml-auto p-2.5 rounded-xl bg-[#140824] border border-white/15 text-gray-300 active:scale-95"><SettingsIcon className="w-5 h-5" /></button>
+              {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2.5 rounded-xl bg-amber-400/15 border border-amber-400/50 text-amber-200 text-xs font-black tracking-widest active:scale-95">⚙ DEV</button>}
+            </div>
             <p className="text-[11px] text-gray-500 tracking-widest">xFactor in Dreamworld v{BUILD} • Omni3D engine {ENGINE_VERSION}</p>
           </div>
             <div className="p-5 shrink-0 rounded-2xl bg-[#0e051a] border border-[#ff007f]/30 space-y-4">
@@ -866,23 +933,33 @@ export default function App() {
                 <input type="range" min="0.25" max="2.5" step="0.05" value={settings.sensitivity} onChange={(e) => setSettings({ ...settings, sensitivity: parseFloat(e.target.value) })} className="w-full accent-[#00f3ff]" />
               </div>
             </div>
+          <div className="p-5 shrink-0 rounded-2xl bg-[#0e051a] border border-[#ff007f]/30 space-y-3">
+            <h3 className="text-xs font-extrabold text-[#ff007f] uppercase tracking-widest">Difficulty</h3>
+            <p className="text-[11px] text-gray-400">Easy: fewer, weaker enemies, less damage taken. Medium: the baseline ride. Hard: more, tougher, faster-firing enemies, more damage taken. Fire rate, orb speed and damage taken apply right away; enemy health &amp; count apply on your next ride.</p>
+            <div className="grid grid-cols-3 gap-2">
+              {DIFFICULTY_IDS.map((id) => (
+                <button key={id} onClick={() => changeDifficulty(id)} className={`p-3 rounded-xl border text-center ${difficulty === id ? 'border-[#ff007f] bg-[#ff007f]/15 text-white' : 'border-white/15 bg-[#130724]'}`}><p className="text-xs font-black">{DIFFICULTIES[id].label}{difficulty === id ? ' ✓' : ''}</p><p className="text-[10px] text-gray-400 mt-1">{DIFFICULTIES[id].tagline}</p></button>
+              ))}
+            </div>
+          </div>
           <div className="p-5 shrink-0 rounded-2xl bg-[#0e051a] border border-[#00f3ff]/30 space-y-2">
             <h3 className="text-xs font-extrabold text-[#00f3ff] uppercase tracking-widest">100% Mode — promos & testing</h3>
             <p className="text-[11px] text-gray-400">Unlocks all 4 levels (Mirror Hub), every weapon tier and every upgrade — no replaying to reach anything. For promo videos and testing. Turning it off keeps what was unlocked.</p>
             <button onClick={() => setHundred(!(save && save.hundred))} className={`w-full py-3.5 rounded-xl font-black tracking-widest active:scale-95 ${save && save.hundred ? 'bg-[#00f3ff] text-black' : 'bg-[#130724] border border-[#00f3ff]/50 text-[#00f3ff]'}`}>{save && save.hundred ? '✓ 100% MODE: ON — TAP TO TURN OFF' : '100% MODE: OFF — TAP TO UNLOCK EVERYTHING'}</button>
           </div>
-          <div className="p-5 shrink-0 rounded-2xl bg-[#0e051a] border border-amber-400/40 space-y-3">
-            <h3 className="text-xs font-extrabold text-amber-300 uppercase tracking-widest">Dev Mode — testing only</h3>
-            <p className="text-[11px] text-gray-400">Testing tools: skip the hub, jump to any night or level, fast-forward, auto-play, god mode. Off by default — when off, nothing about the game changes. The dev panel opens from the pause menu, the title screen, or Shift+D.</p>
-            <button onClick={() => updateDev({ enabled: !dev.enabled })} className={`w-full py-3.5 rounded-xl font-black tracking-widest active:scale-95 ${dev.enabled ? 'bg-amber-400 text-black' : 'bg-[#130724] border border-amber-400/50 text-amber-300'}`}>{dev.enabled ? '✓ DEV MODE: ON — TAP TO TURN OFF' : 'DEV MODE: OFF — TAP TO TURN ON'}</button>
-            {dev.enabled && (
-              <div className="space-y-2 pt-1">
-                <button onClick={() => setDevPanelOpen(true)} className="w-full py-3 rounded-xl bg-amber-400/15 border border-amber-400/50 text-amber-200 font-black tracking-widest text-sm active:scale-95">OPEN DEV PANEL</button>
-                <button onClick={() => { if (confirmResetSave) resetSave(); else setConfirmResetSave(true); }} className="w-full py-3 rounded-xl bg-[#130724] border border-red-500/50 text-red-300 font-black tracking-widest text-sm active:scale-95">{confirmResetSave ? 'TAP AGAIN TO CONFIRM — ERASE SAVE' : 'RESET SAVE DATA'}</button>
-                {confirmResetSave && <p className="text-[11px] text-red-300 text-center">This erases your story progress, unlocks and mirrors. It cannot be undone.</p>}
-              </div>
-            )}
-          </div>
+          {/* Dev settings — ONLY while dev mode is on. Dev mode itself is
+              hidden: tap the settings gear 5 times fast anywhere it appears
+              to turn it on (see devmode.js). Nothing here shows otherwise. */}
+          {dev.enabled && (
+            <div className="p-5 shrink-0 rounded-2xl bg-[#0e051a] border border-amber-400/40 space-y-3">
+              <h3 className="text-xs font-extrabold text-amber-300 uppercase tracking-widest">Dev Settings — testing only</h3>
+              <p className="text-[11px] text-gray-400">Testing tools: skip the hub, jump to any night or level, fast-forward, auto-play, god mode. Tap the settings gear 5 times fast anywhere to turn dev mode off again — or use the button below. The dev panel opens from the pause menu, the title screen, or Shift+D.</p>
+              <button onClick={() => setDevPanelOpen(true)} className="w-full py-3 rounded-xl bg-amber-400/15 border border-amber-400/50 text-amber-200 font-black tracking-widest text-sm active:scale-95">OPEN DEV PANEL</button>
+              <button onClick={() => { if (confirmResetSave) resetSave(); else setConfirmResetSave(true); }} className="w-full py-3 rounded-xl bg-[#130724] border border-red-500/50 text-red-300 font-black tracking-widest text-sm active:scale-95">{confirmResetSave ? 'TAP AGAIN TO CONFIRM — ERASE SAVE' : 'RESET SAVE DATA'}</button>
+              {confirmResetSave && <p className="text-[11px] text-red-300 text-center">This erases your story progress, unlocks and mirrors. It cannot be undone.</p>}
+              <button onClick={() => { updateDev({ enabled: false }); setDevPanelOpen(false); }} className="w-full py-3 rounded-xl bg-[#180a2e] border border-white/15 font-bold tracking-widest text-sm active:scale-95">TURN DEV MODE OFF</button>
+            </div>
+          )}
           <button onClick={() => setScreen('landing')} className="w-full shrink-0 py-4 rounded-2xl bg-[#ff007f] text-white font-black tracking-widest">SAVE & RETURN</button>
         </div>
       )}
@@ -891,7 +968,12 @@ export default function App() {
         <div className="absolute inset-0 z-10 flex flex-col justify-between p-5 pointer-events-none">
           <div className="flex justify-between items-center pointer-events-auto hud-interactive">
             <button onClick={() => setScreen('landing')} className="px-3.5 py-2 rounded-xl bg-[#0b0416]/90 border border-[#00f3ff]/40 text-[#00f3ff] text-xs font-bold flex items-center gap-1.5"><ArrowLeft className="w-4 h-4" /><span>MENU</span></button>
-            <button onClick={() => setMirrorPanelOpen((v) => !v)} className="px-3.5 py-2 rounded-xl bg-[#0b0416]/90 border border-[#ff007f]/40 text-[#ff007f] text-xs font-extrabold tracking-widest active:scale-95">⬆ UPGRADES{mirrorToggleIds.length ? ` • ${mirrorToggleIds.filter((id) => !mirrorAllOff && !mirrorOff.includes(id)).length} ON` : ''}</button>
+            <div className="flex gap-2">
+              {/* Settings gear: a dev-mode tap target (5 fast taps toggles dev
+                  mode). While dev is on it opens the dev panel instead. */}
+              <button onClick={() => { onSettingsIconTap(); if (devRef.current.enabled) setDevPanelOpen(true); }} aria-label="Settings" className="px-3 py-2 rounded-xl bg-[#0b0416]/90 border border-white/20 text-gray-300 text-xs font-bold active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
+              <button onClick={() => setMirrorPanelOpen((v) => !v)} className="px-3.5 py-2 rounded-xl bg-[#0b0416]/90 border border-[#ff007f]/40 text-[#ff007f] text-xs font-extrabold tracking-widest active:scale-95">⬆ UPGRADES{mirrorToggleIds.length ? ` • ${mirrorToggleIds.filter((id) => !mirrorAllOff && !mirrorOff.includes(id)).length} ON` : ''}</button>
+            </div>
           </div>
           <div className="flex flex-col items-start pointer-events-auto hud-interactive">
             <Joystick onChange={(x, y) => hallRef.current?.setMoveInput(x, y)} />
@@ -922,6 +1004,9 @@ export default function App() {
                 <div className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/30 text-right"><p className="text-[9px] text-gray-400 font-bold">INTEGRITY</p><p className="text-xs font-mono font-black">{Math.round((hud.health / (hud.maxHealth || 100)) * 100)}%</p></div>
                 {mode === 'free' && <button onClick={cycleMode} className="px-3 py-2 rounded-xl bg-[#160829]/90 border border-[#00f3ff]/50 text-[#00f3ff] text-[10px] font-black flex items-center gap-1"><Compass className="w-3.5 h-3.5" /><span>{hud.mode}</span></button>}
                 {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-amber-400/50 text-amber-300 text-xs font-bold">⚙ DEV</button>}
+                {/* Settings gear: opens pause (the in-game settings) and is a
+                    dev-mode tap target — 5 fast taps toggles dev mode. */}
+                <button onClick={() => { onSettingsIconTap(); openPause(); }} aria-label="Settings" className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
                 <button onClick={openPause} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">⏸ PAUSE</button>
                 <button onClick={() => setScreen('hallway')} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">HUB</button>
               </div>
@@ -990,6 +1075,9 @@ export default function App() {
             </div>
             <div className="flex gap-2 pointer-events-auto hud-interactive">
               {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-amber-400/50 text-amber-300 text-[10px] font-bold">⚙ DEV</button>}
+              {/* Settings gear: opens pause (the in-game settings) and is a
+                  dev-mode tap target — 5 fast taps toggles dev mode. */}
+              <button onClick={() => { onSettingsIconTap(); openPause(); }} aria-label="Settings" className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
               <button onClick={openPause} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-[10px] font-bold">⏸ PAUSE</button>
               {settings.allowSkip && <button onClick={() => questRef.current?.skip()} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>}
             </div>
@@ -1041,6 +1129,15 @@ export default function App() {
             <div className="space-y-1">
               <div className="flex justify-between text-xs text-gray-400"><span>Look sensitivity</span><span>{settings.sensitivity.toFixed(2)}x</span></div>
               <input type="range" min="0.25" max="2.5" step="0.05" value={settings.sensitivity} onChange={(e) => setSettings({ ...settings, sensitivity: parseFloat(e.target.value) })} className="w-full accent-[#00f3ff]" />
+            </div>
+            <div className="space-y-2">
+              <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Difficulty</p>
+              <div className="grid grid-cols-3 gap-2">
+                {DIFFICULTY_IDS.map((id) => (
+                  <button key={id} onClick={() => changeDifficulty(id)} className={`py-2.5 rounded-xl border text-[11px] font-black ${difficulty === id ? 'border-[#ff007f] bg-[#ff007f]/15 text-white' : 'border-white/15 bg-[#130724] text-gray-300'}`}>{DIFFICULTIES[id].label}{difficulty === id ? ' ✓' : ''}</button>
+                ))}
+              </div>
+              <p className="text-[10px] text-gray-500">Fire rate, orb speed and damage taken apply right away; enemy health &amp; count apply on your next ride.</p>
             </div>
             <button onClick={closePause} className="w-full py-3.5 rounded-2xl bg-[#ff007f] text-white font-black tracking-widest">RESUME</button>
             {dev.enabled && <button onClick={() => { closePause(); setDevPanelOpen(true); }} className="w-full py-3 rounded-2xl bg-amber-400/15 border border-amber-400/50 text-amber-200 font-black tracking-widest">⚙ DEV PANEL</button>}
@@ -1123,6 +1220,9 @@ export default function App() {
             </div>
             <div className="flex gap-2 pointer-events-auto hud-interactive">
               {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-amber-400/50 text-amber-300 text-xs font-bold">⚙ DEV</button>}
+              {/* Settings gear: opens the sandbox pause and is a dev-mode tap
+                  target — 5 fast taps toggles dev mode. */}
+              <button onClick={() => { onSettingsIconTap(); setSandboxPaused(true); sandboxRef.current?.setPaused(true); }} aria-label="Settings" className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
               <button onClick={() => { setSandboxPaused(true); sandboxRef.current?.setPaused(true); }} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">⏸ PAUSE</button>
               <button onClick={exitSandbox} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">✕ EXIT</button>
             </div>
@@ -1168,6 +1268,10 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* Dev-mode toggle feedback (5 fast taps on any settings gear). */}
+      {devToast && (
+        <div className="absolute left-1/2 top-5 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl bg-amber-400 text-black text-xs font-black tracking-wide text-center max-w-[85%] shadow-[0_0_25px_rgba(255,191,0,0.5)]">{devToast}</div>
+      )}
       {devPanelOpen && dev.enabled && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 px-4">
           <div className="w-full max-w-md bg-[#0e051a] border border-amber-400/50 rounded-2xl p-5 space-y-4 max-h-[88vh] overflow-y-auto">
@@ -1182,6 +1286,7 @@ export default function App() {
               <p>Enemies alive: {hud.enemiesAlive ?? '—'} • Kills: {hud.kills} • Health: {Math.round(hud.health)}/{hud.maxHealth}</p>
               <p>Boss: {hud.bossState ? `${hud.bossState.name} — ${hud.bossState.hp}/${hud.bossState.maxHp} HP` : '—'}</p>
               <p>Speed: {dev.speed}x • God: {dev.god || dev.autoPlay ? 'ON' : 'off'} • Auto-play: {dev.autoPlay ? 'ON' : 'off'} • No-attack: {dev.noAttack ? 'ON' : 'off'} • Screen: {screen}</p>
+              <p>Difficulty: {DIFFICULTIES[difficulty].label} • Enemies alive includes boss</p>
             </div>
             <div className="space-y-2">
               <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Jump — story night (skips hub)</p>
