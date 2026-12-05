@@ -9,6 +9,7 @@ import splashHB64 from './assets/dreamworld-splash-v3.mp4.b64?raw';
 import splashVB64 from './assets/dreamworld-splash-v3-vertical.mp4.b64?raw';
 import { VOICE_CLIPS } from './engine/voiceClips.js';
 import { loadDev, saveDev, DEV_SPEEDS } from './engine/devmode.js';
+import { SandboxScene, loadSandboxDev, saveSandboxDev } from './engine/sandbox.js';
 
 // Menu wordmark: Chris's "xFactor in Dreamworld" art, white-keyed to transparent
 // (flood-fill + counters, 1px choke, 0.6 blur) with the grey letter fill lifted
@@ -134,7 +135,7 @@ function SplashScreen({ onDone }) {
   );
 }
 
-const BUILD = '0.01'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+const BUILD = '0.02'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
 // hot-swap from the stand-in the moment the rig is ready. One-shot promise:
 // it is cleared once a rig is consumed or disposed, because a rig's
@@ -184,6 +185,32 @@ function Joystick({ onChange }) {
       <div ref={knobRef} className="w-14 h-14 rounded-full g-knob pointer-events-none" />
     </div>
   );
+}
+
+/** Radar minimap for the Nightmare Town sandbox: town roads, outer track
+ * ring, portal markers, part markers (found = dim), and Ego's live
+ * position/heading. Drawn from the sandbox HUD state (~10Hz). */
+function SandboxRadar({ hud }) {
+  const canvasRef = useRef(null);
+  useEffect(() => {
+    const cv = canvasRef.current; if (!cv || !hud) return;
+    const x = cv.getContext('2d'); if (!x) return;
+    const S = 148, C = S / 2, k = S / 430; // world ±200m -> 148px
+    const px = (wx) => C + wx * k, py = (wz) => C + wz * k;
+    x.clearRect(0, 0, S, S);
+    x.fillStyle = 'rgba(13,6,24,0.85)'; x.beginPath(); x.arc(C, C, C - 1, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#19e3e3'; x.lineWidth = 3; x.beginPath(); x.arc(C, C, 185 * k, 0, Math.PI * 2); x.stroke();
+    x.strokeStyle = '#ff2e9a'; x.lineWidth = 1; x.strokeRect(px(-85), py(-85), 170 * k, 170 * k);
+    x.strokeStyle = 'rgba(255,255,255,0.25)'; x.lineWidth = 1;
+    x.beginPath(); x.moveTo(px(0), py(-85)); x.lineTo(px(0), py(85)); x.moveTo(px(-85), py(0)); x.lineTo(px(85), py(0)); x.stroke();
+    (hud.portals || []).forEach((p) => { x.fillStyle = p.color; x.beginPath(); x.arc(px(p.x), py(p.z), 4, 0, Math.PI * 2); x.fill(); });
+    (hud.parts || []).forEach((p) => { x.fillStyle = p.found ? 'rgba(255,46,154,0.25)' : '#ff2e9a'; x.beginPath(); x.arc(px(p.x), py(p.z), p.found ? 2.5 : 3.5, 0, Math.PI * 2); x.fill(); });
+    // Cart arrow (heading h: forward = (sin h, cos h) in world x,z).
+    const cx = px(hud.x), cy = py(hud.z), a = Math.atan2(Math.sin(hud.heading), -Math.cos(hud.heading));
+    x.save(); x.translate(cx, cy); x.rotate(a); x.fillStyle = '#ffffff';
+    x.beginPath(); x.moveTo(0, -7); x.lineTo(5, 5); x.lineTo(-5, 5); x.closePath(); x.fill(); x.restore();
+  }, [hud]);
+  return <canvas ref={canvasRef} width={148} height={148} className="rounded-full border border-[#ff2e9a]/50 bg-[#0d0618]/85" />;
 }
 
 /** Title music: the theme song (window.OMNI_MUSIC.theme, set above from the
@@ -518,6 +545,39 @@ export default function App() {
   const devRef = useRef(dev); devRef.current = dev;
   const updateDev = (patch) => { const next = { ...devRef.current, ...patch }; devRef.current = next; setDev(next); saveDev(next); };
   const [devPanelOpen, setDevPanelOpen] = useState(false);
+  // Sandbox — Nightmare Town (hidden dev-mode world). sandboxReturnRef is the
+  // screen to go back to on exit (landing by default; quest/hallway when
+  // returning through a portal). Parts + guide state live in the separate
+  // dev key (dreamworld-sandbox-dev-v1), never in the main save.
+  const sandboxRef = useRef(null);
+  const sandboxReturnRef = useRef('landing');
+  const [sandboxHud, setSandboxHud] = useState(null);
+  const [sandboxToast, setSandboxToast] = useState(null);
+  const [sandboxGuideOpen, setSandboxGuideOpen] = useState(false);
+  const [sandboxFade, setSandboxFade] = useState(0);
+  const [sandboxPaused, setSandboxPaused] = useState(false);
+  const sandboxToastTimer = useRef(null);
+  const showSandboxToast = (t) => { clearTimeout(sandboxToastTimer.current); setSandboxToast(t); sandboxToastTimer.current = setTimeout(() => setSandboxToast(null), 3600); };
+  const enterSandbox = (from) => {
+    sandboxReturnRef.current = from || screen;
+    setLine(null); setSandboxHud(null); setSandboxPaused(false);
+    setRunId((x) => x + 1); setScreen('sandbox');
+    setSandboxGuideOpen(!loadSandboxDev().guideDismissed);
+  };
+  const exitSandbox = () => { setSandboxPaused(false); setScreen(sandboxReturnRef.current || 'landing'); };
+  const dismissSandboxGuide = () => { saveSandboxDev({ ...loadSandboxDev(), guideDismissed: true }); setSandboxGuideOpen(false); };
+  // Sandbox portal -> real destination (fade to black, then switch screens).
+  // Real World is handled inside the scene (placeholder room), so it never
+  // reaches this handler.
+  const handleSandboxPortal = (id) => {
+    setSandboxFade(1);
+    setTimeout(() => {
+      setSandboxFade(0);
+      if (id === 'tavern') setScreen('quest');
+      else if (id === 'mirror') setScreen('hallway');
+      else if (id === 'nextnight') rideNight(Math.min(night + 1, 3));
+    }, 500);
+  };
   const [confirmResetSave, setConfirmResetSave] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [controlPickerOpen, setControlPickerOpen] = useState(false);
@@ -615,18 +675,30 @@ export default function App() {
   const finish = (s, won) => { let base = saveRef.current; if (won) base = recordBossWin(level, base); if (mode === 'story' && won) persistResult(true, base); setResult({ ...s, won }); setScreen('results'); };
 
   useEffect(() => {
-    if ((screen !== 'hallway' && screen !== 'gameplay' && screen !== 'quest') || !mountRef.current) return;
+    if ((screen !== 'hallway' && screen !== 'gameplay' && screen !== 'quest' && screen !== 'sandbox') || !mountRef.current) return;
     const el = mountRef.current;
+    if (screen === 'sandbox') {
+      // Nightmare Town — hidden dev-mode world. Only reachable from the dev
+      // panel or a dev-only return gate; dev mode is the gate.
+      const sb = new SandboxScene(el, { settings: settingsRef.current }, {
+        onHud: setSandboxHud,
+        onPart: (p) => showSandboxToast(`Part found: ${p.name} — ${p.desc} (${p.found}/${p.total})`),
+        onMessage: showSandboxToast,
+        onPortal: handleSandboxPortal,
+      });
+      sandboxRef.current = sb; window.__xf = { ...(window.__xf || {}), sandbox: () => sb };
+      return () => { sb.dispose(); sandboxRef.current = null; };
+    }
     if (screen === 'hallway') {
       setPrompt(HUB_PROMPT);
-      const h = new MirrorHub(el, WORLDS, settingsRef.current, { onPrompt: setPrompt, onEnter: startLevel, lockedIds: [1, 2, 3, 4].filter((id) => !mirrorUnlocked(saveRef.current, id)), onLockedTap: (id) => setPrompt(`MIRROR ${id} LOCKED — BEAT NIGHT ${id} TO UNLOCK`) });
+      const h = new MirrorHub(el, WORLDS, settingsRef.current, { onPrompt: setPrompt, onEnter: startLevel, lockedIds: [1, 2, 3, 4].filter((id) => !mirrorUnlocked(saveRef.current, id)), onLockedTap: (id) => setPrompt(`MIRROR ${id} LOCKED — BEAT NIGHT ${id} TO UNLOCK`), devSandbox: devRef.current.enabled, onSandbox: () => enterSandbox('hallway') });
       hallRef.current = h; window.__xf = { ...(window.__xf || {}), hall: () => h };
       return () => { h.dispose(); hallRef.current = null; };
     }
     if (screen === 'quest') {
       setQuestFade(0);
       const N = NIGHTS[night], parts = applyUpgrades(resolveConfig({}), ownedRef.current).cartParts;
-      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, settings: settingsRef.current }, { onState: setQstate, onDialogue: showLine, onComplete: () => {
+      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, settings: settingsRef.current, devSandbox: devRef.current.enabled }, { onState: setQstate, onDialogue: showLine, onSandbox: () => enterSandbox('quest'), onComplete: () => {
         // S1: grant the quest's required unlocks here, not only per-objective. A normal completion
         // already got them (Set dedupe = no-op); a SKIP gets them too, so the cart is never invisible.
         const missing = N.quest.objectives.filter((o) => !o.optional && o.unlocks && !ownedRef.current.includes(o.unlocks)).map((o) => o.unlocks);
@@ -704,7 +776,7 @@ export default function App() {
   return (
     <div className="relative w-full h-full bg-[#040208] text-white font-sans overflow-hidden select-none">
       {screen === 'splash' && <SplashScreen onDone={() => setScreen('landing')} />}
-      {(screen === 'hallway' || screen === 'gameplay' || screen === 'quest') && <div ref={mountRef} className="absolute inset-0 z-0 touch-none" />}
+      {(screen === 'hallway' || screen === 'gameplay' || screen === 'quest' || screen === 'sandbox') && <div ref={mountRef} className="absolute inset-0 z-0 touch-none" />}
       {screen === 'gameplay' && hud.damageFlash && <div className="absolute inset-0 z-20 pointer-events-none bg-red-600/35 border-4 border-[#ff0055]" />}
       {/* Level-intro fade-in from black (engine introFade, 1 -> 0 over ~1.5s).
           z-20 so the dialogue banner (z-30) stays readable through the fade. */}
@@ -1040,6 +1112,62 @@ export default function App() {
           </div>
         </div>
       )}
+      {screen === 'sandbox' && (
+        <div className="absolute inset-0 z-10 flex flex-col justify-between p-4 pointer-events-none">
+          <div className="flex justify-between items-start gap-2">
+            <div className="px-3.5 py-2 rounded-xl bg-[#090314]/85 border border-[#ff2e9a]/40 space-y-1">
+              <p className="text-[10px] font-black tracking-widest text-[#ff2e9a] uppercase">Nightmare Town • Sandbox — dev only</p>
+              <p className="text-2xl font-mono font-black text-white leading-none">{sandboxHud ? `${sandboxHud.speedKmh} km/h` : '— km/h'}</p>
+              <p className="text-xs text-[#00f3ff] font-bold">{sandboxHud ? sandboxHud.zone : 'Town Plaza'}</p>
+              <p className="text-[11px] text-gray-300">Parts: <b className="text-[#ff2e9a]">{sandboxHud ? sandboxHud.partsFound.length : 0}/8</b>{sandboxHud && sandboxHud.drifting ? ' • DRIFT!' : ''}{sandboxHud && sandboxHud.boosting ? ' • BOOST!' : ''}</p>
+            </div>
+            <div className="flex gap-2 pointer-events-auto hud-interactive">
+              {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-amber-400/50 text-amber-300 text-xs font-bold">⚙ DEV</button>}
+              <button onClick={() => { setSandboxPaused(true); sandboxRef.current?.setPaused(true); }} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">⏸ PAUSE</button>
+              <button onClick={exitSandbox} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">✕ EXIT</button>
+            </div>
+          </div>
+          {sandboxHud && <div className="absolute top-[92px] right-4 pointer-events-none"><SandboxRadar hud={sandboxHud} /></div>}
+          {sandboxToast && <div className="absolute left-1/2 top-24 -translate-x-1/2 px-4 py-2.5 rounded-xl bg-[#ff2e9a]/90 border border-white/40 text-sm font-black text-white text-center max-w-[85%]">{sandboxToast}</div>}
+          <div className="flex items-end justify-between">
+            <div className="pointer-events-auto hud-interactive"><Joystick onChange={(x, y) => sandboxRef.current?.setMoveInput(x, y)} /></div>
+            <div className="flex flex-col items-end gap-2 pointer-events-auto hud-interactive">
+              <button onPointerDown={() => sandboxRef.current?.setDrift(true)} onPointerUp={() => sandboxRef.current?.setDrift(false)} onPointerLeave={() => sandboxRef.current?.setDrift(false)} className="px-5 py-3.5 rounded-2xl bg-[#ff2e9a]/85 border border-white/30 text-sm font-black active:scale-95 touch-none">DRIFT</button>
+              <div className="flex gap-2">
+                <button onClick={() => sandboxRef.current?.resetCart()} className="px-3.5 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">⟲ RESET (R)</button>
+                <button onClick={() => sandboxRef.current?.toggleCamera()} className="px-3.5 py-2.5 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/50 text-[#00f3ff] text-xs font-bold">CAM (C)</button>
+              </div>
+              <p className="text-[10px] text-gray-400 text-right pr-1">WASD drive • Space drift • R reset • C camera</p>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Portal fade to black (sandbox -> real destination). */}
+      {screen === 'sandbox' && sandboxFade > 0 && <div className="absolute inset-0 z-30 pointer-events-none bg-black" style={{ opacity: sandboxFade, transition: 'opacity 0.5s ease' }} />}
+      {screen === 'sandbox' && sandboxGuideOpen && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-[#0e051a] border border-[#ff2e9a]/50 p-5 space-y-3">
+            <h2 className="text-lg font-black tracking-widest text-center text-[#ff2e9a]">NIGHTMARE TOWN</h2>
+            <p className="text-[11px] text-gray-400 text-center -mt-1">Hidden dev-mode sandbox — nobody else sees this.</p>
+            <div className="text-sm text-gray-200 space-y-1.5">
+              <p><b className="text-white">Drive:</b> WASD / arrows, or the joystick. Space = drift (release for boost). R = reset to the plaza. C = camera.</p>
+              <p><b className="text-white">Portals:</b> 4 gates — Tavern (amber, south), Next Night (cyan, north), Mirror (silver, east), Real World (white, west). Each goes somewhere real, and each has a way back.</p>
+              <p><b className="text-white">Parts:</b> 8 hidden cart parts to find — they feed the cart builder later.</p>
+            </div>
+            <button onClick={dismissSandboxGuide} className="w-full py-3 rounded-2xl bg-[#ff2e9a] text-white font-black tracking-widest">LET'S DRIVE</button>
+          </div>
+        </div>
+      )}
+      {screen === 'sandbox' && sandboxPaused && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 px-6">
+          <div className="w-full max-w-xs rounded-2xl bg-[#0e051a] border border-[#ff2e9a]/40 p-5 space-y-3">
+            <h2 className="text-lg font-black tracking-widest text-center">PAUSED — SANDBOX</h2>
+            <button onClick={() => { setSandboxPaused(false); sandboxRef.current?.setPaused(false); }} className="w-full py-3.5 rounded-2xl bg-[#ff2e9a] text-white font-black tracking-widest">RESUME</button>
+            {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="w-full py-3 rounded-2xl bg-amber-400/15 border border-amber-400/50 text-amber-200 font-black tracking-widest">⚙ DEV PANEL</button>}
+            <button onClick={exitSandbox} className="w-full py-2.5 rounded-2xl bg-[#180a2e] border border-white/15 font-bold tracking-widest text-sm">EXIT SANDBOX</button>
+          </div>
+        </div>
+      )}
       {devPanelOpen && dev.enabled && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 px-4">
           <div className="w-full max-w-md bg-[#0e051a] border border-amber-400/50 rounded-2xl p-5 space-y-4 max-h-[88vh] overflow-y-auto">
@@ -1068,6 +1196,9 @@ export default function App() {
                   <button key={id} onClick={() => { setDevPanelOpen(false); devJumpToLevel(id); }} className="py-2.5 rounded-xl border border-[#00f3ff]/50 bg-[#00f3ff]/10 text-xs font-black">LEVEL {id}</button>
                 ))}
               </div>
+              <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest pt-2">Sandbox — hidden dev world</p>
+              <button onClick={() => { setDevPanelOpen(false); enterSandbox(); }} className="w-full py-3 rounded-xl border border-[#ff2e9a]/60 bg-[#ff2e9a]/15 text-sm font-black tracking-widest">🏁 SANDBOX — NIGHTMARE TOWN</button>
+              <p className="text-[10px] text-gray-500">Free-roam driving, 4 portals to real places, 8 hidden cart parts. Dev mode only — nobody else sees it.</p>
             </div>
             <div className="space-y-2">
               <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Flow</p>

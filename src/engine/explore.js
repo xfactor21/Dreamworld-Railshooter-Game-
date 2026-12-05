@@ -253,7 +253,9 @@ export class QuestScene {
     }
     this.fx = new PostFX(this.renderer, this.scene, this.camera, { shadowLight: sun, managePixelRatio: true });
     this.pos = new THREE.Vector3(0, 0, c.area.radius * 0.55); this.yaw = this.targetYaw = 0; this.move = { x: 0, y: 0 }; this.keys = {}; this.walkTarget = null; this.lastState = 0; this.lastLocked = 0; this.shakeT = 0;
-    this._buildArea(); this._buildProps(); this._buildAvatar(); this._bind(); this._loop();
+    this._buildArea(); this._buildProps(); this._buildAvatar();
+    if (c.devSandbox) this._buildSandboxGate(); // dev-only return door to Nightmare Town
+    this._bind(); this._loop();
     // Doorknob close-up wiring (see _doorCloseUp): a Doorknob line zooms the
     // camera in on him for the whole line; dialogueEnd releases it early.
     this.on('dialogue', (line) => this._doorCloseUp(line));
@@ -305,6 +307,35 @@ export class QuestScene {
     this.focusPos.y = 2.1; // look at his face, not the step
   }
   setMoveInput(x, y) { this.move.x = x; this.move.y = y; }
+  /** Dev-only return gate to the Nightmare Town sandbox (west of the spawn
+   * path, clear of the sight corridor and every quest prop pocket). Only
+   * built when cfg.devSandbox is on — normal players never see it. Walking
+   * into it calls cb.onSandbox(). */
+  _buildSandboxGate() {
+    const P = this.cfg.primaryColor;
+    const g = new THREE.Group();
+    for (const sx of [-1.6, 1.6]) g.add(M(new THREE.CylinderGeometry(0.14, 0.18, 3.4, 8), metal(0x1c1426, 0.5), [sx, 1.7, 0]));
+    g.add(M(new THREE.BoxGeometry(3.6, 0.3, 0.3), mat(P, 0.8), [0, 3.4, 0]));
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 3.1), new THREE.MeshBasicMaterial({ color: P, transparent: true, opacity: 0.35, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+    face.position.y = 1.65; g.add(face);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.09, 8, 32), new THREE.MeshBasicMaterial({ color: P }));
+    ring.position.y = 1.65; g.add(ring);
+    const floorRing = new THREE.Mesh(new THREE.RingGeometry(2.1, 2.5, 32), new THREE.MeshBasicMaterial({ color: P, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+    floorRing.rotation.x = -Math.PI / 2; floorRing.position.y = 0.07; g.add(floorRing);
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+    const x = cv.getContext('2d'); x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#ff007f'; x.shadowColor = '#ff007f'; x.shadowBlur = 14; x.font = 'bold 56px Georgia, serif';
+    x.fillText('SANDBOX', 256, 52);
+    x.fillStyle = '#f5f0fa'; x.shadowBlur = 6; x.font = 'italic 26px Georgia, serif';
+    x.fillText('Nightmare Town — dev only', 256, 102);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    label.scale.set(6, 1.5, 1); label.position.y = 4.4; g.add(label);
+    g.position.set(-7, 0, 11);
+    this.scene.add(g);
+    this._sandboxGate = { x: -7, z: 11 };
+    this._sandboxGateRing = ring;
+  }
   setCartParts(parts) { this.cfg.cartParts = parts; this._rebuildCart(); }
   // ---- world
   _buildArea() {
@@ -941,6 +972,12 @@ export class QuestScene {
       if (this.shakeT > 0) { this.camera.position.x += (Math.random() - 0.5) * this.shakeT * 0.4; this.shakeT = Math.max(0, this.shakeT - dt * 2); }
       const look = this.focusUntil && now < this.focusUntil ? this.focusPos : this.pos.clone().add(new THREE.Vector3(0, 1.6, 0)); this._look = this._look || look.clone(); this._look.lerp(look, 1 - Math.exp(-5 * dt)); this.camera.lookAt(this._look);
       this.glow.position.set(this.pos.x, 4, this.pos.z); this.audio.updateListener(this.camera);
+      if (this._sandboxGateRing) this._sandboxGateRing.rotation.z += dt * 0.8;
+      // Dev-only return gate to the sandbox: walking into it leaves the hub
+      // for Nightmare Town (fires once; the scene is disposed on the switch).
+      if (this.cfg.devSandbox && this._sandboxGate && !this._sandboxFired) {
+        if (Math.hypot(this.pos.x - this._sandboxGate.x, this.pos.z - this._sandboxGate.z) < 3) { this._sandboxFired = true; if (this.cb.onSandbox) this.cb.onSandbox(); }
+      }
       if (this.dust) this.dust.rotation.y += dt * 0.01;
       if (this._hearthLight) this._hearthLight.intensity = 9 + Math.sin(el * 7.3) * 1.4 + Math.sin(el * 13.1) * 0.8; // hearth flicker
       if (this._hearthFlames) this._hearthFlames.forEach((f, i) => { const s = 1 + Math.sin(el * 9 + i * 2.1) * 0.12; f.scale.set(s, 1 + Math.sin(el * 11 + i) * 0.18, s); });

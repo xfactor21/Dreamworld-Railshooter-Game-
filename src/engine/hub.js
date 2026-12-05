@@ -8,6 +8,7 @@ import { PostFX } from './postfx.js';
 export class MirrorHub {
   constructor(container, levels, settings, cb = {}) {
     this.levels = levels; this.settings = settings; this.cb = cb;
+    this.devSandbox = !!cb.devSandbox; // dev-only: a return gate to Nightmare Town at the far end
     this.audio = new SpatialAudioEngine(); this.audio.init(); this.audio.isMuted = !!settings.muted;
     this.clock = new THREE.Clock();
     const sc = (this.scene = new THREE.Scene());
@@ -97,6 +98,8 @@ export class MirrorHub {
       return { g, glass, halo, ring, id, cfg, locked, lockMark };
     });
 
+    if (this.devSandbox) this._buildSandboxGate(); // dev-only return gate at the far end
+
     this.pos = new THREE.Vector3(0, 2.3, 9);
     this.yaw = this.tYaw = 0; this.pitch = this.tPitch = 0;
     this.move = { x: 0, y: 0 }; this.keys = {}; this.walkTarget = null; this.sucked = null; this.bob = 0; this.done = false; this.lastPrompt = '';
@@ -173,6 +176,38 @@ export class MirrorHub {
     sc.add(this.char);
     this._bind(); this._loop();
   }
+  /** Dev-only return gate to the Nightmare Town sandbox, at the far end of
+   * the hallway (z -36.5, past the last mirror). Only built when
+   * cb.devSandbox is on — normal players never see it. Walking into it
+   * calls cb.onSandbox(); tapping it walks the player there. */
+  _buildSandboxGate() {
+    const g = new THREE.Group();
+    for (const sx of [-1.6, 1.6]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 3.4, 8), new THREE.MeshStandardMaterial({ color: 0x1c1426, roughness: 0.5, metalness: 0.5 }));
+      post.position.set(sx, 1.7, 0); g.add(post);
+    }
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0xff007f, emissive: 0xff007f, emissiveIntensity: 0.8, roughness: 0.4 }));
+    bar.position.y = 3.4; g.add(bar);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 3.1), new THREE.MeshBasicMaterial({ color: 0xff007f, transparent: true, opacity: 0.35, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+    face.position.y = 1.65; g.add(face);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.09, 8, 32), new THREE.MeshBasicMaterial({ color: 0xff007f }));
+    ring.position.y = 1.65; g.add(ring);
+    const floorRing = new THREE.Mesh(new THREE.RingGeometry(2.1, 2.5, 32), new THREE.MeshBasicMaterial({ color: 0xff007f, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+    floorRing.rotation.x = -Math.PI / 2; floorRing.position.y = 0.07; g.add(floorRing);
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+    const x = cv.getContext('2d'); x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#ff007f'; x.shadowColor = '#ff007f'; x.shadowBlur = 14; x.font = 'bold 56px Georgia, serif';
+    x.fillText('SANDBOX', 256, 52);
+    x.fillStyle = '#f5f0fa'; x.shadowBlur = 6; x.font = 'italic 26px Georgia, serif';
+    x.fillText('Nightmare Town — dev only', 256, 102);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    label.scale.set(6, 1.5, 1); label.position.y = 4.4; g.add(label);
+    g.position.set(0, 0, -36.5);
+    this.scene.add(g);
+    this._sandboxGateGroup = g;
+    this._sandboxGateRing = ring;
+  }
   setMoveInput(x, y) { this.move.x = x; this.move.y = y; }
   _prompt(t) { if (t !== this.lastPrompt) { this.lastPrompt = t; this.cb.onPrompt && this.cb.onPrompt(t); } }
   _bind() {
@@ -195,6 +230,12 @@ export class MirrorHub {
         const p = this.portals.find((q) => q.g === o);
         if (p && p.locked) { this.cb.onLockedTap && this.cb.onLockedTap(p.id); }
       }
+      // Dev-only sandbox gate: tapping it walks the player to it (proximity
+      // in the loop then fires the return).
+      if (!h.length && this._sandboxGateGroup) {
+        const hg = ray.intersectObject(this._sandboxGateGroup, true);
+        if (hg.length) { this.walkTarget = new THREE.Vector3(0, this.pos.y, -36.5); return; }
+      }
       if (!h.length) h = ray.intersectObject(this.floor);
       if (h.length) { this.walkTarget = h[0].point.clone(); this.walkTarget.y = this.pos.y; }
     };
@@ -208,6 +249,7 @@ export class MirrorHub {
       this.animId = requestAnimationFrame(tick);
       const dt = Math.min(this.clock.getDelta(), 0.05), cam = this.camera, k = this.keys;
       this.portals.forEach((p, i) => { p.glass.rotation.z -= (2.4 + i * 0.36) * dt; p.halo.rotation.z += 1.5 * dt; });
+      if (this._sandboxGateRing) this._sandboxGateRing.rotation.z += dt * 0.8;
       if (!this.sucked) {
         const sm = 1 - Math.exp(-16 * dt);
         this.tPitch = Math.max(-0.55, Math.min(0.55, this.tPitch));
@@ -223,7 +265,7 @@ export class MirrorHub {
           this.pos.addScaledVector(fwd, f * 10 * dt); this.pos.addScaledVector(right, s * 7.8 * dt);
           if (moving) this.bob += 12 * dt;
         }
-        this.pos.x = Math.max(-6.6, Math.min(6.6, this.pos.x)); this.pos.z = Math.max(this.zMin, Math.min(11, this.pos.z));
+        this.pos.x = Math.max(-6.6, Math.min(6.6, this.pos.x)); this.pos.z = Math.max(this.devSandbox ? -38.5 : this.zMin, Math.min(11, this.pos.z));
         let near = null, min = 999;
         this.portals.forEach((p) => { const d = this.pos.distanceTo(p.g.position); if (d < min) { min = d; near = p; } });
         if (near && min < 6.2) {
@@ -234,6 +276,13 @@ export class MirrorHub {
             this._prompt(`STEP CLOSER TO ENTER MIRROR ${near.id}: ${near.cfg.name.toUpperCase()}`);
           }
         } else this._prompt('USE JOYSTICK OR TAP ANY MIRROR TO WALK UP & BE SUCKED IN');
+        // Dev-only sandbox gate at the far end (after the mirror prompt, so
+        // its prompt wins when near): prompt when near, enter on contact.
+        if (this._sandboxGateGroup && !this.done) {
+          const gd = Math.hypot(this.pos.x, this.pos.z + 36.5);
+          if (gd < 3.5) { this.done = true; this.cb.onSandbox && this.cb.onSandbox(); }
+          else if (gd < 8) this._prompt('DEV ONLY — SANDBOX GATE: WALK IN TO ENTER NIGHTMARE TOWN');
+        }
         if (near && min < 3.6 && !near.locked) { this.sucked = near; this.audio.playPortalWarp(); this._prompt(`VORTEX LOCKED! PULLING xFACTOR INTO ${near.cfg.name.toUpperCase()}!`); }
         // P4: third-person camera — behind the character, looking over their shoulder.
         // Framing note: the plan's 4.2/look-6 setup put the character behind the
