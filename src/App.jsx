@@ -138,7 +138,7 @@ function SplashScreen({ onDone }) {
   );
 }
 
-const BUILD = '0.07'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+const BUILD = '0.08'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
 // hot-swap from the stand-in the moment the rig is ready. One-shot promise:
 // it is cleared once a rig is consumed or disposed, because a rig's
@@ -1373,6 +1373,7 @@ export default function App() {
               <p className="text-2xl font-mono font-black text-white leading-none">{sandboxHud ? `${sandboxHud.speedKmh} km/h` : '— km/h'}</p>
               <p className="text-xs text-[#00f3ff] font-bold">{sandboxHud ? sandboxHud.zone : 'Town Plaza'}</p>
               <p className="text-[11px] text-gray-300">Parts: <b className="text-[#ff2e9a]">{sandboxHud ? sandboxHud.partsFound.length : 0}/8</b>{sandboxHud && sandboxHud.shield ? ` • Shield: ${'●'.repeat(sandboxHud.shield.charges)}${'○'.repeat(Math.max(0, sandboxHud.shield.max - sandboxHud.shield.charges))}` : ''}{sandboxHud && sandboxHud.drifting ? ' • DRIFT!' : ''}{sandboxHud && sandboxHud.boosting ? ' • BOOST!' : ''}</p>
+              <p className="text-[11px] text-gray-300">Chaos Coins: <b className="text-[#e8b84b]">⬡ {sandboxHud ? sandboxHud.coins : 0}</b>{sandboxHud && sandboxHud.onFoot ? ' • ON FOOT' : ''}</p>
             </div>
             <div className="flex gap-2 pointer-events-auto hud-interactive">
               {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-amber-400/50 text-amber-300 text-xs font-bold">⚙ DEV</button>}
@@ -1388,12 +1389,14 @@ export default function App() {
           <div className="flex items-end justify-between">
             <div className="pointer-events-auto hud-interactive"><Joystick onChange={(x, y) => sandboxRef.current?.setMoveInput(x, y)} /></div>
             <div className="flex flex-col items-end gap-2 pointer-events-auto hud-interactive">
+              {sandboxHud?.interact && <button onClick={() => sandboxRef.current?.interact()} className="px-5 py-3.5 rounded-2xl bg-[#e8b84b]/85 border border-white/30 text-sm font-black text-black active:scale-95">✦ {sandboxHud.interact.label} (E)</button>}
+              <button onClick={() => sandboxRef.current?.toggleOnFoot()} className="px-5 py-3.5 rounded-2xl bg-[#7b2fbe]/85 border border-white/30 text-sm font-black active:scale-95">{sandboxHud?.onFoot ? '🚗 GET IN THE CART (F)' : '🚶 GET OUT & WALK (F)'}</button>
               <button onPointerDown={() => sandboxRef.current?.setDrift(true)} onPointerUp={() => sandboxRef.current?.setDrift(false)} onPointerLeave={() => sandboxRef.current?.setDrift(false)} className="px-5 py-3.5 rounded-2xl bg-[#ff2e9a]/85 border border-white/30 text-sm font-black active:scale-95 touch-none">DRIFT</button>
               <div className="flex gap-2">
                 <button onClick={() => sandboxRef.current?.resetCart()} className="px-3.5 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">⟲ RESET (R)</button>
                 <button onClick={() => sandboxRef.current?.toggleCamera()} className="px-3.5 py-2.5 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/50 text-[#00f3ff] text-xs font-bold">CAM (C)</button>
               </div>
-              <p className="text-[10px] text-gray-400 text-right pr-1">WASD drive • Space drift • R reset • C camera</p>
+              <p className="text-[10px] text-gray-400 text-right pr-1">WASD drive • Space drift • R reset • C camera • F get out/in • E interact</p>
             </div>
           </div>
         </div>
@@ -1407,6 +1410,9 @@ export default function App() {
             <p className="text-[11px] text-gray-400 text-center -mt-1">Hidden dev-mode sandbox — nobody else sees this.</p>
             <div className="text-sm text-gray-200 space-y-1.5">
               <p><b className="text-white">Drive:</b> WASD / arrows, or the joystick. Space = drift (release for boost). R = reset to the plaza. C = camera.</p>
+              <p><b className="text-white">On foot:</b> press F to get out of the cart and walk around town. F again (near the cart) to climb back in. Drag to look around while walking.</p>
+              <p><b className="text-white">Coins:</b> Chaos Coin clusters are scattered around town — collect them, they add up. The wishing well takes one coin.</p>
+              <p><b className="text-white">Things to do:</b> ring the plaza bell, flip a card at the card shop, make a wish at the well — walk up and press E.</p>
               <p><b className="text-white">Portals:</b> 4 gates — Tavern (amber, south), Next Night (cyan, north), Mirror (silver, east), Real World (white, west). Each goes somewhere real, and each has a way back.</p>
               <p><b className="text-white">Parts:</b> 8 hidden cart parts to find — they feed the cart builder later.</p>
             </div>
@@ -1462,7 +1468,7 @@ export default function App() {
               <p className="text-[10px] text-gray-500">Free-roam driving, 4 portals to real places, 8 hidden cart parts. Dev mode only — nobody else sees it. Found parts are fitted in the Dream Central cart builder (CART WORKS button, quest hub).</p>
               <div className="grid grid-cols-2 gap-2">
                 <button disabled={screen !== 'sandbox'} onClick={() => sandboxRef.current?.testShieldHit()} className="py-2.5 rounded-xl border border-[#ff007f]/50 bg-[#ff007f]/10 text-[11px] font-black disabled:opacity-40">🛡 TEST SHIELD HIT</button>
-                <button onClick={() => { const sb = sandboxRef.current; if (sb) sb.clearParts(); else { try { localStorage.setItem('dreamworld-sandbox-dev-v1', JSON.stringify({ parts: [], guideDismissed: false })); } catch { /* ignore */ } } }} className="py-2.5 rounded-xl border border-white/20 bg-white/5 text-[11px] font-black">CLEAR SANDBOX PARTS</button>
+                <button onClick={() => { const sb = sandboxRef.current; if (sb) sb.clearParts(); else { try { localStorage.setItem('dreamworld-sandbox-dev-v1', JSON.stringify({ parts: [], equipped: [], coins: [], wishes: 0, guideDismissed: false })); } catch { /* ignore */ } } }} className="py-2.5 rounded-xl border border-white/20 bg-white/5 text-[11px] font-black">CLEAR SANDBOX PARTS</button>
               </div>
               <p className="text-[10px] text-gray-500">Test hit fires one hit at the cart (also key T in the sandbox) — watch the shield absorb it. Shield: 1 charge, 8s recharge; with the Shield Booster part, 2 charges, 4s each. Clear parts resets the 8-part hunt (0/8) without touching the main save.</p>
             </div>

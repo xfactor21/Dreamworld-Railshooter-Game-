@@ -22,7 +22,7 @@ export const SANDBOX_DEV_KEY = 'dreamworld-sandbox-dev-v1';
 export function loadSandboxDev() {
   try {
     const raw = localStorage.getItem(SANDBOX_DEV_KEY);
-    if (!raw) return { parts: [], equipped: [], guideDismissed: false };
+    if (!raw) return { parts: [], equipped: [], guideDismissed: false, coins: [], wishes: 0 };
     const d = JSON.parse(raw);
     // BUILD 0.05: `equipped` = parts fitted in the Dream Central cart
     // builder (a subset of found `parts`). Intersected with found on load
@@ -30,8 +30,9 @@ export function loadSandboxDev() {
     // found. Lives under the dev key only — never the main save.
     const parts = Array.isArray(d.parts) ? d.parts : [];
     const equipped = (Array.isArray(d.equipped) ? d.equipped : []).filter((id) => parts.includes(id));
-    return { parts, equipped, guideDismissed: !!d.guideDismissed };
-  } catch { return { parts: [], equipped: [], guideDismissed: false }; }
+    const coins = (Array.isArray(d.coins) ? d.coins : []).filter((id) => typeof id === 'string');
+    return { parts, equipped, guideDismissed: !!d.guideDismissed, coins, wishes: Number.isFinite(d.wishes) ? d.wishes : 0 };
+  } catch { return { parts: [], equipped: [], guideDismissed: false, coins: [], wishes: 0 }; }
 }
 export function saveSandboxDev(d) {
   try { localStorage.setItem(SANDBOX_DEV_KEY, JSON.stringify(d)); } catch { /* ignore */ }
@@ -105,6 +106,38 @@ export const SANDBOX_PARTS = [
 const RESERVED_SPOTS = [
   { label: 'RESERVED', sub: 'part 9 — hollow tree', pos: [140, 90] },
   { label: 'RESERVED', sub: 'part 10 — the well', pos: [-130, -85] },
+];
+
+/** BUILD 0.08 — Chaos Coin clusters: 10 clusters x 5 coins = 50 coins,
+ * scattered at named spots so the town has something to hunt besides the
+ * 8 parts. Coins persist under the dev key (separate from the main save);
+ * the wishing well spends one. Cluster names show in the +5 toast. */
+const COIN_CLUSTERS = [
+  { name: 'Plaza NE corner', pos: [16, -16] },
+  { name: 'Plaza SW corner', pos: [-16, 16] },
+  { name: 'Mushroom Grove', pos: [132, 0] },
+  { name: 'Cart Graveyard', pos: [-30, -120] },
+  { name: 'North Curve', pos: [12, -178] },
+  { name: 'Broken Bridge', pos: [-120, 8] },
+  { name: 'Hollow Tree', pos: [140, 90] },
+  { name: 'The Well', pos: [-130, -85] },
+  { name: 'Card Shop Alley', pos: [45, 48] },
+  { name: 'South Straight', pos: [30, 178] },
+];
+
+/** BUILD 0.08 — simple interactives: approach + press E (or the INTERACT
+ * button). Each is one small cause-and-effect, no quest system. */
+const FORTUNES = [
+  'The card shows the X — good luck, apparently.',
+  'The card shows a moon — the next night will be long.',
+  'The card shows a star — something is watching. Nicely.',
+  'The card shows a key — it opens nothing here. Yet.',
+];
+const WISH_LINES = [
+  'You wish for a faster cart.',
+  'You wish for more coins.',
+  'The well glints. Something is listening.',
+  'You wish the town was bigger. It might be, one day.',
 ];
 
 /** Small part silhouettes — each reads apart at a glance. */
@@ -196,12 +229,65 @@ function buildSeatedEgo() {
   return g;
 }
 
+/** BUILD 0.08 — standing Ego for on-foot exploring: same look as the
+ * seated driver (striped beanie, glowing X eyes, dark outfit, pink X on
+ * the chest) but legs straight and arms at his sides. Faces +Z. */
+function buildStandingEgo() {
+  const g = new THREE.Group();
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1b1226, emissive: 0x0d0618, emissiveIntensity: 0.6, roughness: 0.8 });
+  const pinkMat = new THREE.MeshStandardMaterial({ color: PINK_DK, emissive: PINK_DK, emissiveIntensity: 1.4, roughness: 0.4 });
+  const blackMat = new THREE.MeshStandardMaterial({ color: 0x0a0a10, roughness: 0.9 });
+  const pinkGlow = new THREE.MeshBasicMaterial({ color: PINK_DK });
+  const makeX = (w, t) => {
+    const xg = new THREE.Group();
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(w, t, 0.02), pinkGlow); b1.rotation.z = Math.PI / 4;
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(w, t, 0.02), pinkGlow); b2.rotation.z = -Math.PI / 4;
+    xg.add(b1, b2); return xg;
+  };
+  // Legs: straight down to the ground.
+  for (const sx of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.3, 6, 12), darkMat);
+    leg.position.set(sx * 0.13, 0.24, 0); g.add(leg);
+    const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.02, 8, 20), pinkMat);
+    stripe.rotation.x = Math.PI / 2; stripe.position.set(sx * 0.13, 0.1, 0); g.add(stripe);
+  }
+  // Torso + chest X.
+  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 16), darkMat);
+  torso.scale.set(1.05, 1.05, 0.85); torso.position.set(0, 0.78, 0); g.add(torso);
+  const chestX = makeX(0.22, 0.045); chestX.position.set(0, 0.8, 0.26); g.add(chestX);
+  // Arms hanging at his sides, slightly out.
+  for (const sx of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.32, 6, 12), darkMat);
+    arm.position.set(sx * 0.36, 0.72, 0); arm.rotation.z = sx * 0.12; g.add(arm);
+  }
+  // Head + striped beanie + glowing X eyes.
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 24, 18), darkMat);
+  head.position.set(0, 1.32, 0); g.add(head);
+  const bands = [
+    [1.38, 0.34, 0.36, pinkMat], [1.46, 0.31, 0.34, blackMat],
+    [1.54, 0.27, 0.31, pinkMat], [1.61, 0.22, 0.27, blackMat],
+  ];
+  for (const [y, rT, rB, m] of bands) {
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(rT, rB, 0.09, 24), m);
+    band.position.y = y; g.add(band);
+  }
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), pinkMat);
+  cap.scale.y = 0.55; cap.position.y = 1.63; g.add(cap);
+  for (const sx of [-1, 1]) {
+    const eye = makeX(0.15, 0.035);
+    eye.position.set(sx * 0.13, 1.33, 0.32); eye.rotation.y = sx * 0.3; g.add(eye);
+  }
+  return g;
+}
+
 export class SandboxScene {
   constructor(container, config = {}, callbacks = {}) {
     this.cb = callbacks;
     this.cfg = { settings: { sensitivity: 1 }, ...config };
     this.dev = loadSandboxDev();
     this.collected = new Set(this.dev.parts || []);
+    // BUILD 0.08 — Chaos Coins collected (dev key, separate from the save).
+    this.coinSet = new Set(this.dev.coins || []);
     this.paused = false;
     this.timeScale = 1;
     this.audio = new SpatialAudioEngine(); this.audio.init(); this.audio.isMuted = !!(this.cfg.settings && this.cfg.settings.muted);
@@ -238,9 +324,18 @@ export class SandboxScene {
     this._throttle = 0; this._braking = false;
     this.inRoom = false; this._portalCooldown = 0;
     this._hudT = 0;
+    // BUILD 0.08 — Ego on foot: F exits the cart and walks the town.
+    // camYaw is the camera orbit angle (also the walk-forward direction);
+    // footYaw is the direction Ego himself faces (eases toward movement).
+    this.onFoot = false;
+    this.footPos = new THREE.Vector3(0, 0, 10);
+    this.camYaw = Math.PI; this.footYaw = Math.PI;
+    this._footMoving = false;
+    this.nearInteractive = null;
 
     this._buildWorld(); this._buildTown(); this._buildTrack(); this._buildOutskirts();
-    this._buildPortals(); this._buildParts(); this._buildCart(); this._buildRoom();
+    this._buildTownDetail(); this._buildPortalApproaches(); this._buildTrackDetail(); this._buildOutskirtsDetail();
+    this._buildPortals(); this._buildParts(); this._buildCoins(); this._buildInteractives(); this._buildCart(); this._buildRoom();
     this._refreshShield(); // a loaded save with the Shield Booster gets 2 charges
     this._bind(); this._loop();
   }
@@ -259,12 +354,12 @@ export class SandboxScene {
     for (let i = 0; i < sn; i++) { const a = Math.random() * Math.PI * 2, e = 0.25 + Math.random() * 1.1, r = 420; sp[i * 3] = Math.cos(a) * Math.cos(e) * r; sp[i * 3 + 1] = Math.sin(e) * r * 0.6 + 20; sp[i * 3 + 2] = Math.sin(a) * Math.cos(e) * r; }
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
     this.scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xf5f0fa, size: 1.4, transparent: true, opacity: 0.8, sizeAttenuation: false })));
-    // Floating black X cards drifting overhead.
+    // Floating black X cards drifting overhead (BUILD 0.08: 12 -> 18).
     const cardTex = makeXCardTexture();
     this.xcards = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 18; i++) {
       const c = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.6), new THREE.MeshStandardMaterial({ map: cardTex, roughness: 0.5, side: THREE.DoubleSide }));
-      const a = (i / 12) * Math.PI * 2, r = 40 + Math.random() * 140;
+      const a = (i / 18) * Math.PI * 2, r = 40 + Math.random() * 140;
       c.position.set(Math.cos(a) * r, 14 + Math.random() * 18, Math.sin(a) * r);
       c.rotation.set(0.2, Math.random() * Math.PI, 0.1);
       this.scene.add(c); this.xcards.push({ m: c, ph: Math.random() * 6, baseY: c.position.y });
@@ -487,6 +582,364 @@ export class SandboxScene {
     }
   }
 
+  // ---- BUILD 0.08 — town detail: fill the empty street corners so the
+  // town reads as a place, not a plaza with a few boxes. More buildings
+  // (with signs), benches, crates, barrels, and lamps along the streets.
+  // FUTURE: new districts hook in here — another _buildDistrict() call
+  // beside this one, same pattern, new street grid.
+  _buildTownDetail() {
+    const b = (x, z, w, d, h, tilt = 0) => {
+      const g = new THREE.Group();
+      g.add(M(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: 0x2a0e4a, roughness: 0.85, metalness: 0.1 }), [0, h / 2, 0]));
+      g.add(M(new THREE.ConeGeometry(Math.max(w, d) * 0.72, h * 0.35, 4), dark(0x12081f, 0.9), [0, h + h * 0.16, 0], [0, Math.PI / 4, 0]));
+      g.add(M(new THREE.BoxGeometry(w + 0.2, 0.18, d + 0.2), mat(CYAN, 0.7), [0, h * 0.62, 0]));
+      const win = new THREE.PlaneGeometry(1.1, 1.4);
+      const winMat = new THREE.MeshBasicMaterial({ color: PINK });
+      for (const [wx, wy, wz, ry] of [[-w / 4, h * 0.55, d / 2 + 0.02, 0], [w / 4, h * 0.55, d / 2 + 0.02, 0]]) {
+        const p = new THREE.Mesh(win, winMat); p.position.set(wx, wy, wz); p.rotation.y = ry; g.add(p);
+      }
+      g.position.set(x, 0, z); g.rotation.z = tilt; g.rotation.y = (Math.random() - 0.5) * 0.12;
+      this.scene.add(g);
+      this.colliders.push({ minX: x - w / 2 - 0.5, maxX: x + w / 2 + 0.5, minZ: z - d / 2 - 0.5, maxZ: z + d / 2 + 0.5 });
+      return g;
+    };
+    b(-58, 10, 12, 12, 7, 0.02); b(58, 10, 12, 12, 8, -0.03);
+    b(-10, -58, 12, 10, 6, -0.02); b(10, 58, 12, 10, 7, 0.03);
+    b(-25, 25, 10, 10, 6, 0.04); b(25, -25, 10, 10, 7, -0.03);
+    b(-70, -40, 10, 10, 6, 0.02); b(70, 40, 10, 10, 6, -0.02);
+    // Shop signs over three of the new buildings.
+    for (const [text, x, z, h] of [['INN', -58, 10, 9.5], ['MASKS', 58, 10, 10.5], ['TOYS', 25, -25, 9.5]]) {
+      const s = makeLabelSprite(text, null, '#ffb347', [6, 1.9]);
+      s.position.set(x, h, z); this.scene.add(s);
+    }
+    // Plaza benches (two boxes each; small colliders so the cart bumps, not clips).
+    for (const [bx, bz, ry] of [[8, 12, 0.4], [-8, -12, -0.4]]) {
+      const bench = new THREE.Group();
+      bench.add(M(new THREE.BoxGeometry(2.4, 0.18, 0.7), dark(0x241608, 0.85), [0, 0.55, 0]));
+      bench.add(M(new THREE.BoxGeometry(2.4, 0.7, 0.16), dark(0x241608, 0.85), [0, 0.95, -0.3]));
+      for (const sx of [-1, 1]) bench.add(M(new THREE.BoxGeometry(0.14, 0.55, 0.6), dark(0x1c1c22, 0.6), [sx * 1.05, 0.28, 0]));
+      bench.position.set(bx, 0, bz); bench.rotation.y = ry; this.scene.add(bench);
+      this.colliders.push({ minX: bx - 1.4, maxX: bx + 1.4, minZ: bz - 0.6, maxZ: bz + 0.6 });
+    }
+    // Crates + barrels tucked against buildings.
+    const crate = (x, z, s = 1) => {
+      const c = M(new THREE.BoxGeometry(s, s, s), new THREE.MeshStandardMaterial({ color: 0x3a2410, roughness: 0.95 }), [x, s / 2, z], [0, Math.random(), 0]);
+      this.scene.add(c);
+      this.colliders.push({ minX: x - s / 2, maxX: x + s / 2, minZ: z - s / 2, maxZ: z + s / 2 });
+    };
+    const barrel = (x, z) => {
+      const b2 = M(new THREE.CylinderGeometry(0.55, 0.6, 1.1, 10), new THREE.MeshStandardMaterial({ color: 0x2e1a0c, roughness: 0.9 }), [x, 0.55, z]);
+      this.scene.add(b2);
+      this.colliders.push({ minX: x - 0.6, maxX: x + 0.6, minZ: z - 0.6, maxZ: z + 0.6 });
+    };
+    crate(-20, 48); crate(-19, 48.8, 0.7); barrel(20, -48); barrel(21.2, -47.2); crate(48, -20); barrel(-48, 20);
+    // Extra lamps along the N-S and E-W streets (same pattern as the plaza).
+    for (const [lx, lz] of [[6, 60], [-6, -60], [6, -60], [-6, 60], [60, 6], [-60, -6]]) {
+      const lamp = new THREE.Group();
+      lamp.add(M(new THREE.CylinderGeometry(0.09, 0.12, 3.2, 8), dark(0x1c1c22, 0.5), [0, 1.6, 0]));
+      lamp.add(M(new THREE.SphereGeometry(0.32, 12, 10), mat(AMBER, 1.8), [0, 3.4, 0]));
+      lamp.position.set(lx, 0, lz); this.scene.add(lamp);
+    }
+  }
+
+  // ---- BUILD 0.08 — portal approaches: a stone approach + flanking
+  // lanterns so each gate reads as a real doorway you walk through,
+  // not a floating ring in a field.
+  _buildPortalApproaches() {
+    for (const p of SANDBOX_PORTALS) {
+      const [px, pz] = p.pos;
+      const len = Math.hypot(px, pz);
+      const dx = -px / len, dz = -pz / len; // toward the town centre
+      const ry = Math.atan2(dx, dz);
+      const slab = M(new THREE.BoxGeometry(5, 0.08, 13), new THREE.MeshStandardMaterial({ color: 0x2e2140, roughness: 0.9 }), [px + dx * 7, 0.05, pz + dz * 7], [0, ry, 0]);
+      this.scene.add(slab);
+      // Two lantern posts flanking the approach start.
+      const perp = [-dz, dx];
+      for (const s of [-1, 1]) {
+        const lx = px + dx * 12 + perp[0] * 2.6 * s, lz = pz + dz * 12 + perp[1] * 2.6 * s;
+        const lamp = new THREE.Group();
+        lamp.add(M(new THREE.CylinderGeometry(0.09, 0.12, 2.6, 8), dark(0x1c1c22, 0.5), [0, 1.3, 0]));
+        lamp.add(M(new THREE.SphereGeometry(0.3, 12, 10), mat(p.color, 1.8), [0, 2.8, 0]));
+        lamp.position.set(lx, 0, lz); this.scene.add(lamp);
+      }
+    }
+  }
+
+  // ---- BUILD 0.08 — track dressing: neon pylons around the ring,
+  // chevron arrows on the road, and a start/finish gantry on the south
+  // straight so the ring feels like a race track, not a bare loop.
+  _buildTrackDetail() {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const x = Math.cos(a) * (TRACK_R + 7), z = Math.sin(a) * (TRACK_R + 7);
+      const col = i % 2 ? CYAN : PINK_DK;
+      const pylon = new THREE.Group();
+      pylon.add(M(new THREE.CylinderGeometry(0.12, 0.16, 2.6, 8), dark(0x1c1c22, 0.5), [0, 1.3, 0]));
+      pylon.add(M(new THREE.SphereGeometry(0.34, 12, 10), mat(col, 1.8), [0, 2.8, 0]));
+      pylon.position.set(x, 0, z); this.scene.add(pylon);
+    }
+    // Chevrons on the road, pointing counter-clockwise (the racing line).
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.2;
+      const x = Math.cos(a) * TRACK_R, z = Math.sin(a) * TRACK_R;
+      const chev = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.2, 3), new THREE.MeshBasicMaterial({ color: PINK_DK, transparent: true, opacity: 0.75 }));
+      chev.rotation.x = -Math.PI / 2; chev.rotation.z = a + Math.PI / 2;
+      chev.position.set(x, 0.08, z); this.scene.add(chev);
+    }
+    // Start/finish gantry on the south straight (z = +TRACK_R).
+    const gantry = new THREE.Group();
+    for (const sx of [-6, 6]) gantry.add(M(new THREE.CylinderGeometry(0.22, 0.26, 5.5, 10), dark(0x1c1c22, 0.5), [sx, 2.75, 0]));
+    gantry.add(M(new THREE.BoxGeometry(13, 1.1, 0.4), new THREE.MeshStandardMaterial({ color: 0x1a0f22, roughness: 0.7 }), [0, 5.6, 0]));
+    const start = makeLabelSprite('START', null, '#f5f0fa', [6, 1.9]);
+    start.position.set(0, 5.6, 0.3); gantry.add(start);
+    gantry.position.set(0, 0, TRACK_R); this.scene.add(gantry);
+    this.colliders.push({ minX: -6.4, maxX: -5.6, minZ: TRACK_R - 0.4, maxZ: TRACK_R + 0.4 });
+    this.colliders.push({ minX: 5.6, maxX: 6.4, minZ: TRACK_R - 0.4, maxZ: TRACK_R + 0.4 });
+  }
+
+  // ---- BUILD 0.08 — outskirts dressing: a denser mushroom grove with
+  // glowing spores + sign, a collapsed span + sign on the broken bridge,
+  // and a fenced cart graveyard with more wrecks + sign.
+  _buildOutskirtsDetail() {
+    // Bigger mushrooms in the grove (east).
+    for (let i = 0; i < 6; i++) {
+      const a = Math.random() * Math.PI * 2, r = 10 + Math.random() * 26, s = 1.8 + Math.random() * 1.2;
+      const x = 132 + Math.cos(a) * r, z = Math.sin(a) * r;
+      const m = new THREE.Group();
+      m.add(M(new THREE.CylinderGeometry(0.4 * s, 0.55 * s, 2.6 * s, 8), new THREE.MeshStandardMaterial({ color: 0xf5f0fa, roughness: 0.7 }), [0, 1.3 * s, 0]));
+      m.add(M(new THREE.ConeGeometry(1.8 * s, 1.5 * s, 10), mat(i % 2 ? PINK : VIOLET, 1.0), [0, 3.1 * s, 0]));
+      m.position.set(x, 0, z); this.scene.add(m);
+      this.colliders.push({ minX: x - 0.6 * s, maxX: x + 0.6 * s, minZ: z - 0.6 * s, maxZ: z + 0.6 * s });
+    }
+    // Glowing spores drifting over the grove.
+    const sn = 40, sp = new Float32Array(sn * 3);
+    for (let i = 0; i < sn; i++) { sp[i * 3] = 110 + Math.random() * 50; sp[i * 3 + 1] = 0.5 + Math.random() * 3; sp[i * 3 + 2] = -40 + Math.random() * 80; }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    this.scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: PINK, size: 0.4, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })));
+    const groveSign = makeLabelSprite('MUSHROOM GROVE', null, '#ff2e9a', [7, 2.2]);
+    groveSign.position.set(110, 4, 30); this.scene.add(groveSign);
+    // Collapsed middle span on the broken bridge (west) + sign.
+    const fallen = M(new THREE.BoxGeometry(9, 0.4, 3.6), new THREE.MeshStandardMaterial({ color: 0x2e1a0c, roughness: 0.9 }), [-145, 1.1, 0.8], [0.25, 0.3, 0.5]);
+    this.scene.add(fallen);
+    const bridgeSign = makeLabelSprite('BROKEN BRIDGE', 'mind the gap', '#e8b84b', [7, 2.2]);
+    bridgeSign.position.set(-115, 4, 8); this.scene.add(bridgeSign);
+    // More wrecks + a crooked fence around the graveyard (north) + sign.
+    for (let i = 0; i < 3; i++) {
+      const x = -42 + i * 14 + (Math.random() - 0.5) * 4, z = -128 + (Math.random() - 0.5) * 8;
+      const w = new THREE.Group();
+      w.add(M(new THREE.BoxGeometry(1.8, 0.5, 2.6), dark(0x120a18, 0.9), [0, 0.5, 0], [0.1, 0, -0.2]));
+      for (const [wx, wz] of [[-0.9, 0.8], [0.9, 0.8], [-0.9, -0.8], [0.9, -0.8]]) {
+        w.add(M(new THREE.CylinderGeometry(0.4, 0.4, 0.2, 10), dark(0x0a0a10, 0.9), [wx, 0.4, wz], [0, 0, Math.PI / 2]));
+      }
+      w.position.set(x, 0, z); w.rotation.y = Math.random() * Math.PI; this.scene.add(w);
+      this.colliders.push({ minX: x - 1.6, maxX: x + 1.6, minZ: z - 1.6, maxZ: z + 1.6 });
+    }
+    for (let i = 0; i < 9; i++) {
+      const x = -52 + i * 13, z = -118;
+      const post = M(new THREE.BoxGeometry(0.18, 1.4, 0.18), dark(0x241608, 0.9), [x, 0.7, z], [0, 0, (Math.random() - 0.5) * 0.2]);
+      this.scene.add(post);
+      if (i < 8) this.scene.add(M(new THREE.BoxGeometry(13, 0.12, 0.12), dark(0x241608, 0.9), [x + 6.5, 1.0, z], [0, 0, 0.06]));
+    }
+    const graveSign = makeLabelSprite('OLD CARTS', 'rest in pieces', '#9a8fb0', [6, 1.9]);
+    graveSign.position.set(-10, 4, -122); this.scene.add(graveSign);
+  }
+
+  // ---- BUILD 0.08 — Chaos Coin clusters (10 x 5 = 50). Each coin is a
+  // spinning gold disc; proximity collects it (cart or on foot). A
+  // finished cluster toasts +5. Coins persist under the dev key.
+  _buildCoins() {
+    this.coinMeshes = [];
+    const goldMat = () => new THREE.MeshStandardMaterial({ color: GOLD, emissive: GOLD, emissiveIntensity: 0.9, metalness: 0.9, roughness: 0.25 });
+    for (let ci = 0; ci < COIN_CLUSTERS.length; ci++) {
+      const cl = COIN_CLUSTERS[ci];
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const id = `c${ci}-${i}`;
+        const g = new THREE.Group();
+        const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 20), goldMat());
+        coin.rotation.x = Math.PI / 2; // face out; the group spin shows it
+        g.add(coin);
+        g.add(new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.03, 8, 24), new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, opacity: 0.5 })));
+        g.position.set(cl.pos[0] + Math.cos(a) * 1.3, 1.1, cl.pos[1] + Math.sin(a) * 1.3);
+        const taken = this.coinSet.has(id);
+        g.visible = !taken;
+        this.scene.add(g);
+        this.coinMeshes.push({ id, cluster: ci, clusterName: cl.name, group: g, ph: Math.random() * 6, taken });
+      }
+    }
+  }
+  _collectCoin(c) {
+    c.taken = true; c.group.visible = false;
+    this.coinSet.add(c.id);
+    this.dev = { ...loadSandboxDev(), coins: [...this.coinSet] };
+    saveSandboxDev(this.dev);
+    try { this.audio.playPickup(); } catch { /* no audio */ }
+    const clusterTaken = this.coinMeshes.filter((m) => m.cluster === c.cluster && m.taken).length;
+    if (clusterTaken === 5 && this.cb.onMessage) this.cb.onMessage(`Chaos Coins +5 — ${c.clusterName}.`);
+  }
+
+  // ---- BUILD 0.08 — interactives: bell (plaza), card flip (card shop),
+  // wishing well (the reserved well spot). Approach + press E, or the
+  // INTERACT button on touch. FUTURE: new activities register here —
+  // { id, label, pos, trigger } — same prompt + cooldown pattern.
+  _buildInteractives() {
+    this.interactives = [];
+    // Plaza bell on a post.
+    const bell = new THREE.Group();
+    bell.add(M(new THREE.CylinderGeometry(0.1, 0.14, 3, 8), dark(0x1c1c22, 0.5), [0, 1.5, 0]));
+    bell.add(M(new THREE.BoxGeometry(1.4, 0.2, 0.2), dark(0x1c1c22, 0.5), [0, 3.1, 0]));
+    const bellHead = new THREE.Group();
+    bellHead.add(M(new THREE.ConeGeometry(0.55, 0.7, 12), new THREE.MeshStandardMaterial({ color: GOLD, emissive: GOLD, emissiveIntensity: 0.7, metalness: 0.9, roughness: 0.3 }), [0, 0, 0]));
+    bellHead.position.set(0, 2.7, 0);
+    bell.add(bellHead);
+    const ripple = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.1, 32), new THREE.MeshBasicMaterial({ color: PINK_DK, transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+    ripple.rotation.x = -Math.PI / 2; ripple.position.y = 0.08; bell.add(ripple);
+    bell.position.set(12, 0, -8); this.scene.add(bell);
+    this.interactives.push({ id: 'bell', label: 'RING THE BELL', pos: [12, -8], cooldownUntil: 0, swingT: 0, rippleT: 0, bellHead, ripple });
+    // Card flip stand in front of the card shop.
+    const cardStand = new THREE.Group();
+    cardStand.add(M(new THREE.BoxGeometry(0.3, 1.1, 0.3), dark(0x241608, 0.9), [0, 0.55, 0]));
+    const cardTex = makeXCardTexture();
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 2.7), new THREE.MeshStandardMaterial({ map: cardTex, roughness: 0.5, side: THREE.DoubleSide }));
+    card.position.set(0, 2.6, 0);
+    cardStand.add(card);
+    cardStand.position.set(40, 0, 42); this.scene.add(cardStand);
+    this.interactives.push({ id: 'card', label: 'FLIP A CARD', pos: [40, 42], cooldownUntil: 0, flipT: 0, card, baseY: 0 });
+    // Wishing well (the reserved well spot, already built) — gold burst.
+    const burst = new THREE.Group();
+    const burstMat = new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, opacity: 0 });
+    const burstBits = [];
+    for (let i = 0; i < 8; i++) {
+      const bit = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), burstMat);
+      bit.position.set(0, 1.2, 0);
+      burst.add(bit);
+      burstBits.push({ m: bit, vx: (Math.random() - 0.5) * 2.4, vy: 2 + Math.random() * 2, vz: (Math.random() - 0.5) * 2.4 });
+    }
+    burst.position.set(-130, 0, -85); this.scene.add(burst);
+    this.interactives.push({ id: 'well', label: 'TOSS A COIN (1 ⬡)', pos: [-130, -85], cooldownUntil: 0, burstT: 0, burst, burstBits, burstMat });
+  }
+  /** Trigger the nearby interactive (E key or the INTERACT button). */
+  interact() {
+    const it = this.nearInteractive;
+    if (!it) return;
+    const now = performance.now();
+    if (now < (it.cooldownUntil || 0)) return;
+    it.cooldownUntil = now + 2500;
+    if (it.id === 'bell') {
+      it.swingT = 1; it.rippleT = 0.001;
+      try { this.audio.playChime(); } catch { /* no audio */ }
+      if (this.cb.onMessage) this.cb.onMessage('The bell rings across Nightmare Town.');
+    } else if (it.id === 'card') {
+      it.flipT = 0.001;
+      const f = FORTUNES[Math.floor(Math.random() * FORTUNES.length)];
+      try { this.audio.playPickup(); } catch { /* no audio */ }
+      if (this.cb.onMessage) this.cb.onMessage(f);
+    } else if (it.id === 'well') {
+      if (this.coinSet.size < 1) {
+        if (this.cb.onMessage) this.cb.onMessage('You need a Chaos Coin to make a wish.');
+        return;
+      }
+      // Spend one coin; its mesh comes back so it can be re-collected.
+      const first = [...this.coinSet][0];
+      this.coinSet.delete(first);
+      const cm = this.coinMeshes.find((c) => c.id === first);
+      if (cm) { cm.taken = false; cm.group.visible = true; }
+      this.dev = { ...loadSandboxDev(), coins: [...this.coinSet], wishes: (this.dev.wishes || 0) + 1 };
+      saveSandboxDev(this.dev);
+      it.burstT = 0.001;
+      for (const b of it.burstBits) b.m.position.set(0, 1.2, 0);
+      const w = WISH_LINES[Math.floor(Math.random() * WISH_LINES.length)];
+      try { this.audio.playChime(); } catch { /* no audio */ }
+      if (this.cb.onMessage) this.cb.onMessage(w);
+    }
+  }
+  _updateInteractives(dt, el) {
+    for (const it of this.interactives) {
+      if (it.id === 'bell') {
+        if (it.swingT > 0) {
+          it.swingT = Math.max(0, it.swingT - dt * 0.9);
+          it.bellHead.rotation.z = Math.sin(it.swingT * 12) * 0.35 * it.swingT;
+        }
+        if (it.rippleT > 0) {
+          it.rippleT += dt;
+          const p = Math.min(1, it.rippleT / 1.1);
+          it.ripple.scale.setScalar(1 + p * 7);
+          it.ripple.material.opacity = 0.6 * (1 - p);
+          if (p >= 1) it.rippleT = 0;
+        }
+      } else if (it.id === 'card') {
+        if (it.flipT > 0) {
+          it.flipT += dt;
+          const p = Math.min(1, it.flipT / 0.6);
+          it.card.rotation.y = it.baseY + p * Math.PI;
+          if (p >= 1) { it.flipT = 0; it.baseY = (it.baseY + Math.PI) % (Math.PI * 2); }
+        }
+      } else if (it.id === 'well') {
+        if (it.burstT > 0) {
+          it.burstT += dt;
+          const p = Math.min(1, it.burstT / 1.2);
+          it.burstMat.opacity = 0.9 * (1 - p);
+          for (const b of it.burstBits) {
+            b.m.position.x += b.vx * dt; b.m.position.y += b.vy * dt; b.m.position.z += b.vz * dt;
+            b.vy -= 5 * dt;
+          }
+          if (p >= 1) it.burstT = 0;
+        }
+      }
+    }
+  }
+
+  // ---- BUILD 0.08 — Ego on foot. F exits the cart (Ego walks the town);
+  // F again near the cart gets back in. Walking is camera-relative
+  // (WASD / joystick move along the camera yaw; drag orbits the camera),
+  // third-person, ~7 m/s. No combat — walk, look, collect, interact.
+  actorPos() { return this.onFoot ? this.footPos : this.pos; }
+  exitCart() {
+    if (this.onFoot || this.inRoom) return;
+    const fwdX = Math.sin(this.heading), fwdZ = Math.cos(this.heading);
+    const rx = -fwdZ, rz = fwdX; // right of the cart
+    this.footPos.set(this.pos.x + rx * 1.8, 0, this.pos.z + rz * 1.8);
+    this.footYaw = this.heading; this.camYaw = this.heading;
+    this.onFoot = true;
+    if (this.cb.onMessage) this.cb.onMessage('On foot — WASD to walk, drag to look, F to get back in the cart.');
+  }
+  enterCart() {
+    if (!this.onFoot) return;
+    if (Math.hypot(this.footPos.x - this.pos.x, this.footPos.z - this.pos.z) > 4) {
+      if (this.cb.onMessage) this.cb.onMessage('Get closer to the cart to climb back in.');
+      return;
+    }
+    this.heading = this.footYaw;
+    this.onFoot = false;
+  }
+  toggleOnFoot() { if (this.onFoot) this.enterCart(); else this.exitCart(); }
+  _updateFoot(dt) {
+    const k = this.keys;
+    let iy = this.throttle, ix = this.steer;
+    if (k.w || k.arrowup) iy = 1;
+    if (k.s || k.arrowdown) iy = -1;
+    if (k.a || k.arrowleft) ix = -1;
+    if (k.d || k.arrowright) ix = 1;
+    const fwd = new THREE.Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const dir = new THREE.Vector3().addScaledVector(fwd, iy).addScaledVector(right, ix);
+    const moving = dir.lengthSq() > 0.01;
+    if (moving) {
+      dir.normalize();
+      this.footPos.addScaledVector(dir, 7 * dt);
+      const targetYaw = Math.atan2(dir.x, dir.z);
+      let d = targetYaw - this.footYaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.footYaw += d * (1 - Math.exp(-12 * dt));
+      this._resolveColliders(this.footPos, false);
+      if (this.inRoom) {
+        const rr = Math.hypot(this.footPos.x, this.footPos.z - 500);
+        if (rr > 11.5) { const s = 11.5 / rr; this.footPos.x *= s; this.footPos.z = 500 + (this.footPos.z - 500) * s; }
+      }
+    }
+    this._footMoving = moving;
+  }
+
   // ---- the cart: the full workshop go-kart (all story parts on) + seated
   // Ego. Rebuilt whenever a sandbox part is collected, so the new part's
   // visual + effect appear on the cart immediately (no need to return to
@@ -507,6 +960,14 @@ export class SandboxScene {
     ego.position.set(0, -0.72, 0.15);
     this.cartGroup.add(ego);
     this.ego = ego;
+    // BUILD 0.08 — standing Ego for on-foot exploring (hidden until F).
+    // Lives on the scene, not the cart group, so cart rebuilds never
+    // dispose it.
+    if (!this.footEgo) {
+      this.footEgo = buildStandingEgo();
+      this.footEgo.visible = false;
+      this.scene.add(this.footEgo);
+    }
     // Wheel line local y=-1.4, radius 0.45 -> group y 1.85 puts the tyres
     // on the ground. Racing Tires sit a fraction lower (1.82).
     this.cartBaseY = this.collected.has('tires') ? 1.82 : 1.85;
@@ -539,12 +1000,15 @@ export class SandboxScene {
    * hunt cannot leave a part fitted that no longer exists. */
   clearParts() {
     this.collected = new Set();
-    this.dev = { ...loadSandboxDev(), parts: [], equipped: [] };
+    this.dev = { ...loadSandboxDev(), parts: [], equipped: [], coins: [] };
     saveSandboxDev(this.dev);
     // Restore the part meshes too — _collectPart hides them (found=true,
     // visible=false) and the pickup loop skips found parts, so without this
     // the hunt could never be re-run after a clear.
     for (const p of this.partMeshes) { p.found = false; p.group.visible = true; }
+    // BUILD 0.08 — the coin hunt resets too (wishes stay as a stat).
+    this.coinSet = new Set();
+    for (const c of this.coinMeshes) { c.taken = false; c.group.visible = true; }
     this.shieldCharges = 1; this.shieldRechargeT = 0;
     this._refreshShield();
     this._rebuildCart();
@@ -591,10 +1055,27 @@ export class SandboxScene {
       if (k === 'r') this.resetCart();
       if (k === 'c') this.toggleCamera();
       if (k === 't') this.testShieldHit(); // dev-mode shield test hit
+      if (k === 'f') this.toggleOnFoot(); // BUILD 0.08 — get out / back in
+      if (k === 'e') this.interact(); // BUILD 0.08 — bell / card / well
     };
     this._ku = (e) => { this.keys[e.key.toLowerCase()] = false; };
     addEventListener('keydown', this._kd);
     addEventListener('keyup', this._ku);
+    // BUILD 0.08 — drag on the canvas orbits the foot camera (on foot
+    // only; the cart chase cam is fixed). The joystick is a DOM overlay,
+    // so it never reaches the canvas.
+    this._pd = null;
+    this._pdown = (e) => { this._pd = { x: e.clientX, y: e.clientY }; };
+    this._pmove = (e) => {
+      if (!this._pd || !this.onFoot) return;
+      const dx = e.clientX - this._pd.x;
+      this._pd = { x: e.clientX, y: e.clientY };
+      this.camYaw -= dx * 0.005;
+    };
+    this._pup = () => { this._pd = null; };
+    this.renderer.domElement.addEventListener('pointerdown', this._pdown);
+    addEventListener('pointermove', this._pmove);
+    addEventListener('pointerup', this._pup);
   }
 
   setMoveInput(x, y) { this.steer = x; this.throttle = y; }
@@ -606,10 +1087,17 @@ export class SandboxScene {
   resetCart() {
     if (this.inRoom) this._leaveRoom(true);
     this.pos.set(0, 0, 8); this.heading = Math.PI; this.speed = 0; this.boostT = 0; this.driftCharge = 0;
+    // BUILD 0.08 — resetting puts Ego back in the cart at the plaza.
+    this.onFoot = false;
+    this.footPos.set(0, 0, 10); this.footYaw = Math.PI; this.camYaw = Math.PI;
   }
   teleport(x, z, heading = this.heading) {
     if (this.inRoom) this._leaveRoom(true);
     this.pos.set(x, 0, z); this.heading = heading; this.speed = 0;
+    // BUILD 0.08 — a teleport drops Ego back in the cart (harness /
+    // dev-panel use), so foot state never dangles far from the cart.
+    this.onFoot = false;
+    this.footPos.set(x, 0, z + 2); this.footYaw = heading; this.camYaw = heading;
   }
   getState() {
     return {
@@ -618,6 +1106,11 @@ export class SandboxScene {
       inRoom: this.inRoom, drifting: this.drifting, boosting: this.boostT > 0,
       partsFound: [...this.collected], partsTotal: SANDBOX_PARTS.length,
       shield: { charges: this.shieldCharges, max: this.shieldMax },
+      // BUILD 0.08 — coins, on-foot mode, and the interaction prompt.
+      coins: this.coinSet.size, coinsTotal: COIN_CLUSTERS.length * 5,
+      onFoot: this.onFoot,
+      nearCart: this.onFoot ? Math.hypot(this.footPos.x - this.pos.x, this.footPos.z - this.pos.z) < 4 : false,
+      interact: this.nearInteractive ? { id: this.nearInteractive.id, label: this.nearInteractive.label } : null,
     };
   }
 
@@ -638,20 +1131,20 @@ export class SandboxScene {
     if (Math.abs(x) < 85 && Math.abs(z) < 85) return 'Nightmare Town';
     return 'Outskirts';
   }
-  _resolveColliders() {
+  _resolveColliders(p = this.pos, isCart = true) {
     if (this.inRoom) return;
     for (const c of this.colliders) {
-      if (this.pos.x > c.minX && this.pos.x < c.maxX && this.pos.z > c.minZ && this.pos.z < c.maxZ) {
-        const dxl = this.pos.x - c.minX, dxr = c.maxX - this.pos.x;
-        const dzl = this.pos.z - c.minZ, dzr = c.maxZ - this.pos.z;
+      if (p.x > c.minX && p.x < c.maxX && p.z > c.minZ && p.z < c.maxZ) {
+        const dxl = p.x - c.minX, dxr = c.maxX - p.x;
+        const dzl = p.z - c.minZ, dzr = c.maxZ - p.z;
         const m = Math.min(dxl, dxr, dzl, dzr);
-        if (m === dxl) this.pos.x = c.minX; else if (m === dxr) this.pos.x = c.maxX;
-        else if (m === dzl) this.pos.z = c.minZ; else this.pos.z = c.maxZ;
-        this.speed *= 0.4; // bump: shed speed, never get stuck
+        if (m === dxl) p.x = c.minX; else if (m === dxr) p.x = c.maxX;
+        else if (m === dzl) p.z = c.minZ; else p.z = c.maxZ;
+        if (isCart) this.speed *= 0.4; // bump: shed speed, never get stuck
       }
     }
-    const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > WORLD_R - 4) { this.pos.multiplyScalar((WORLD_R - 4) / r); this.speed *= 0.5; }
+    const r = Math.hypot(p.x, p.z);
+    if (r > WORLD_R - 4) { p.multiplyScalar((WORLD_R - 4) / r); if (isCart) this.speed *= 0.5; }
   }
   _collectPart(p) {
     p.found = true; p.group.visible = false;
@@ -671,12 +1164,16 @@ export class SandboxScene {
   _enterRoom() {
     this.inRoom = true;
     this.pos.set(0, 0, 508); this.heading = Math.PI; this.speed = 0;
+    // BUILD 0.08 — Ego walks through on foot the same way.
+    this.footPos.set(0, 0, 508); this.footYaw = Math.PI; this.camYaw = Math.PI;
     this._portalCooldown = 1.5;
     if (this.cb.onMessage) this.cb.onMessage('Real World — placeholder room. The real one unlocks when you win the game.');
   }
   _leaveRoom(silent) {
     this.inRoom = false;
     this.pos.set(-172, 0, 8); this.heading = Math.PI / 2; this.speed = 0;
+    // BUILD 0.08 — Ego walks back out on foot the same way.
+    this.footPos.set(-172, 0, 8); this.footYaw = Math.PI / 2; this.camYaw = Math.PI / 2;
     this._portalCooldown = 1.5;
     if (!silent && this.cb.onMessage) this.cb.onMessage('Back in Nightmare Town.');
   }
@@ -726,6 +1223,12 @@ export class SandboxScene {
       const dt = Math.min(this.clock.getDelta(), 0.05) * this.timeScale;
       const el = this.clock.elapsedTime;
       if (!this.paused) {
+        const actor = this.actorPos();
+        // BUILD 0.08 — on foot, Ego walks (camera-relative); otherwise
+        // the cart physics below run. Both share the actor position for
+        // pickups, coins, interactives, and portals.
+        if (this.onFoot) this._updateFoot(dt);
+        else {
         // ---- input
         const k = this.keys;
         let throttle = this.throttle, steer = this.steer;
@@ -780,21 +1283,37 @@ export class SandboxScene {
           const rr = Math.hypot(this.pos.x, this.pos.z - 500);
           if (rr > 11.5) { const s = 11.5 / rr; this.pos.x *= s; this.pos.z = 500 + (this.pos.z - 500) * s; this.speed *= 0.5; }
         }
+        } // end cart-mode else (BUILD 0.08)
         // ---- parts (3D distance so the roof part collects when driven under it)
         for (const p of this.partMeshes) {
           if (p.found) continue;
-          const dx = p.group.position.x - this.pos.x, dz = p.group.position.z - this.pos.z;
+          const dx = p.group.position.x - actor.x, dz = p.group.position.z - actor.z;
           const dy = p.group.position.y - 1.6;
           if (Math.hypot(dx, dz, dy) < 3.4) this._collectPart(p);
+        }
+        // ---- Chaos Coins (BUILD 0.08): collectible clusters, cart or on foot
+        for (const c of this.coinMeshes) {
+          if (c.taken) continue;
+          const dx = c.group.position.x - actor.x, dz = c.group.position.z - actor.z;
+          if (Math.hypot(dx, dz) < 2.4) this._collectCoin(c);
+        }
+        // ---- interactives (BUILD 0.08): nearest one in range = the prompt
+        this.nearInteractive = null;
+        if (!this.inRoom) {
+          let best = 5;
+          for (const it of this.interactives) {
+            const d = Math.hypot(it.pos[0] - actor.x, it.pos[1] - actor.z);
+            if (d < best) { best = d; this.nearInteractive = it; }
+          }
         }
         // ---- portals
         this._portalCooldown = Math.max(0, this._portalCooldown - dt);
         if (this._portalCooldown <= 0) {
           if (this.inRoom) {
-            if (Math.hypot(this.pos.x - this.roomReturn.x, this.pos.z - this.roomReturn.z) < 4.2) this._leaveRoom();
+            if (Math.hypot(actor.x - this.roomReturn.x, actor.z - this.roomReturn.z) < 4.2) this._leaveRoom();
           } else {
             for (const p of this.portalMeshes) {
-              if (Math.hypot(this.pos.x - p.pos[0], this.pos.z - p.pos[1]) < 4.2) { this._enterPortal(p); break; }
+              if (Math.hypot(actor.x - p.pos[0], actor.z - p.pos[1]) < 4.2) { this._enterPortal(p); break; }
             }
           }
         }
@@ -808,6 +1327,24 @@ export class SandboxScene {
       this.cartGroup.rotation.y = Math.PI + this.heading;
       this.cartGroup.rotation.z = -this.steer * 0.05 * Math.min(1, Math.abs(this.speed) / 20);
       if (this.ego) this.ego.rotation.y = this.steer * 0.12;
+      // BUILD 0.08 — foot Ego follows the walk position + facing; the
+      // seated driver hides while Ego is out of the cart.
+      if (this.footEgo) {
+        this.footEgo.visible = this.onFoot;
+        if (this.onFoot) {
+          this.footEgo.position.copy(this.footPos);
+          this.footEgo.rotation.y = this.footYaw;
+          this.footEgo.position.y = this._footMoving ? Math.abs(Math.sin(el * 11)) * 0.08 : 0;
+        }
+      }
+      if (this.ego) this.ego.visible = !this.onFoot;
+      // BUILD 0.08 — spinning coins + interactive animations.
+      for (const c of this.coinMeshes) {
+        if (c.taken) continue;
+        c.group.rotation.y += dt * 2;
+        c.group.position.y = 1.1 + Math.sin(el * 2 + c.ph) * 0.15;
+      }
+      this._updateInteractives(dt, el);
       for (const c of this.xcards) {
         if (c.local) { c.m.rotation.y += dt * 0.4; c.m.position.y = c.baseY + Math.sin(el * 1.5 + c.ph) * 0.25; }
         else { c.m.rotation.y += dt * 0.15; c.m.position.y = c.baseY + Math.sin(el * 0.7 + c.ph) * 1.2; }
@@ -834,7 +1371,13 @@ export class SandboxScene {
       }
       // ---- camera
       const fwdX = Math.sin(this.heading), fwdZ = Math.cos(this.heading);
-      if (this.camMode === 'hood') {
+      if (this.onFoot) {
+        // BUILD 0.08 — third-person foot camera: behind Ego, lerped.
+        const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
+        const target = new THREE.Vector3(this.footPos.x - fx * 5.2, 2.7, this.footPos.z - fz * 5.2);
+        this.camera.position.lerp(target, 1 - Math.exp(-8 * dt));
+        this.camera.lookAt(this.footPos.x + fx * 4, 1.5, this.footPos.z + fz * 4);
+      } else if (this.camMode === 'hood') {
         const target = new THREE.Vector3(this.pos.x + fwdX * 1.2, 3.5, this.pos.z + fwdZ * 1.2);
         this.camera.position.lerp(target, 1 - Math.exp(-14 * dt));
         this.camera.lookAt(this.pos.x + fwdX * 30, 2.2, this.pos.z + fwdZ * 30);
@@ -863,6 +1406,10 @@ export class SandboxScene {
     removeEventListener('resize', this._onResize);
     removeEventListener('keydown', this._kd);
     removeEventListener('keyup', this._ku);
+    // BUILD 0.08 — foot-camera drag listeners.
+    this.renderer.domElement.removeEventListener('pointerdown', this._pdown);
+    removeEventListener('pointermove', this._pmove);
+    removeEventListener('pointerup', this._pup);
     this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); }); });
     if (this.fx) this.fx.dispose();
     this.renderer.dispose(); this.renderer.domElement.remove();
