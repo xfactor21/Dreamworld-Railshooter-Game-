@@ -7,6 +7,12 @@ export class UniversalLocomotionController {
     this.smoothRate=14; this.maxRate=99; this.yaw=0; this.pitch=0; this.targetYaw=0; this.targetPitch=0; this.yawVel=0;
     this.nudgeYaw=0; this.nudgePitch=0; this.nudgeInput=0; // cinematic camera nudge (small manual look offset on top of the directed camera)
     this.pathProgress=0; this.baseRailSpeed=0.016; this.speedCur=1; this.moveSpeed=28; this.jumpImpulse=16; this.floorY=-12; this.isGrounded=true;
+    // BUILD 0.05 — cart-customization tuning knobs (defaults = the plain
+    // cart; the rail engine sets them from the equipped Nightmare Town
+    // parts): rampRate = how fast speedCur chases its target (Exhaust Tips
+    // +21%), bankRate/bankMax = how fast/hard the cart banks into turns
+    // (Racing Tires x1.08, Chrome Rims x1.05).
+    this.rampRate=3; this.bankRate=4; this.bankMax=0.35;
     this.moveInput={forward:0,strafe:0,ascend:0};
     this.railQuat=new THREE.Quaternion(); this.railInit=false; this.bank=0; this.tangent=new THREE.Vector3(0,0,-1); this.lastInput=0;
     this._m=new THREE.Matrix4(); this._up=new THREE.Vector3(0,1,0); this._zero=new THREE.Vector3();
@@ -42,15 +48,15 @@ export class UniversalLocomotionController {
     if(this.mode==='RAIL_SPLINE'&&this.railCurve){
       const u=this.pathProgress%1, pt=this.railCurve.getPointAt(u), tan=this.railCurve.getTangentAt(u).normalize(), nt=this.railCurve.getTangentAt((u+0.012)%1).normalize();
       this.tangent.copy(tan);
-      this.speedCur+=(speedMult-this.speedCur)*(1-Math.exp(-3*dt)); // smooth speed changes (no jolts)
+      this.speedCur+=(speedMult-this.speedCur)*(1-Math.exp(-this.rampRate*dt)); // smooth speed changes (no jolts); rampRate 3 -> 3.63 with Exhaust Tips
       const slope=Math.max(0.45,1.0-tan.y*0.55);
       this.pathProgress+=this.baseRailSpeed*slope*this.speedCur*dt;
       // Stable frame: world-up lookAt (never flips upside down), eased, with banking into turns
       this._m.lookAt(this._zero,tan,this._up);
       const bq=new THREE.Quaternion().setFromRotationMatrix(this._m);
       if(!this.railInit){ this.railQuat.copy(bq); this.railInit=true; } else this.railQuat.slerp(bq,1-Math.exp(-9*dt));
-      const cross=new THREE.Vector3().crossVectors(tan,nt), bankT=THREE.MathUtils.clamp(cross.y*9,-0.35,0.35);
-      this.bank+=(bankT-this.bank)*(1-Math.exp(-4*dt));
+      const cross=new THREE.Vector3().crossVectors(tan,nt), bankT=THREE.MathUtils.clamp(cross.y*9,-this.bankMax,this.bankMax);
+      this.bank+=(bankT-this.bank)*(1-Math.exp(-this.bankRate*dt));
       this.position.copy(pt).add(new THREE.Vector3(0,1.8,0));
       this.camera.position.copy(this.position).add(recoil);
       const roll=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),this.bank);

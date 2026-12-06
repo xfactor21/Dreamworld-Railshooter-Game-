@@ -11,6 +11,7 @@ import { BEHAVIORS, registerBehavior } from './behaviors.js';
 import { Narrator } from './narrator.js';
 import { ABILITIES, registerAbility } from './abilities.js';
 import { buildCartParts } from './cart.js';
+import { railSpeedMult, railRampRate, railBank, railLanternDurationMs } from './cartCustom.js';
 import { TRACKS, registerTrack } from './tracks.js';
 import { SHOTS, PROJECTILES, registerShot, registerProjectile } from './shots.js';
 import { PostFX } from './postfx.js';
@@ -61,7 +62,7 @@ export function resolveConfig(c={}){
     primaryColor,secondaryColor,primaryHex:c.primaryHex||hex(primaryColor),secondaryHex:c.secondaryHex||hex(secondaryColor),
     fogColor:c.fogColor??0x05010d,baseSpeed:c.baseSpeed??0.0065,enemies,archetypes,
     weapon:{...(WEAPONS[Math.min(4,Math.max(1,difficulty))]),...(c.weapon||{})},
-    tuning:{...TUNING,...(QUALITY[c.quality]||QUALITY.high),...(c.tuning||{})},track:{...TRACK,...(c.track||{})},abilities:c.abilities||[],cartParts:c.cartParts||[],rules:{...RULES,...(c.rules||{}),healOnKill:{...RULES.healOnKill,...((c.rules||{}).healOnKill||{})},score:{...RULES.score,...((c.rules||{}).score||{})}},bossRules:{...BOSS,...(c.bossRules||{})},ambushes:c.ambushes||AMBUSHES,unlock:c.unlock||[0,0.2,0.38,0.58],
+    tuning:{...TUNING,...(QUALITY[c.quality]||QUALITY.high),...(c.tuning||{})},track:{...TRACK,...(c.track||{})},abilities:c.abilities||[],cartParts:c.cartParts||[],sandboxParts:c.sandboxParts||[],rules:{...RULES,...(c.rules||{}),healOnKill:{...RULES.healOnKill,...((c.rules||{}).healOnKill||{})},score:{...RULES.score,...((c.rules||{}).score||{})}},bossRules:{...BOSS,...(c.bossRules||{})},ambushes:c.ambushes||AMBUSHES,unlock:c.unlock||[0,0.2,0.38,0.58],
     settings:c.settings||{invertX:true,invertY:true,sensitivity:1,assist:0.4,muted:false,controlMode:'cinematic',autoFire:true,warnings:true}};
   // Difficulty mode (Easy / Medium / Hard — see difficulty.js): scales enemy
   // count / HP / damage / fire rate / orb speed / engage range and the damage
@@ -141,7 +142,13 @@ export class Omni3DEngine {
 
   _buildPlayerRig(){
     this.locomotion=new UniversalLocomotionController(this.camera,this.railCurve);
-    this.locomotion.baseRailSpeed=this.cfg.baseSpeed;
+    // BUILD 0.05 — equipped Nightmare Town parts (cfg.sandboxParts, dev
+    // key only): Turbo/Underglow/Spoiler raise the rail top speed, Exhaust
+    // Tips quicken the speed ramp, Racing Tires/Chrome Rims sharpen the
+    // banking into turns. No parts equipped = the plain cart (mult 1).
+    this.locomotion.baseRailSpeed=this.cfg.baseSpeed*railSpeedMult(this.cfg.sandboxParts);
+    this.locomotion.rampRate=railRampRate(this.cfg.sandboxParts);
+    const bk=railBank(this.cfg.sandboxParts); this.locomotion.bankRate=bk.rate; this.locomotion.bankMax=bk.max;
     this.cockpit=new THREE.Group();
     // Side rails: pink neon only (was pink + cyan), dimmed so they don't read
     // as bright slabs at the frame edges.
@@ -167,7 +174,7 @@ export class Omni3DEngine {
   // above the locomotion point (rail tube top) — see _updateCinematic.
   _buildThirdPersonRig(){
     const rig=new THREE.Group();
-    rig.add(buildCartParts(this.cfg.cartParts||[],this.cfg.primaryColor,this.cfg.secondaryColor,{baseCart:true}));
+    rig.add(buildCartParts(this.cfg.cartParts||[],this.cfg.primaryColor,this.cfg.secondaryColor,{baseCart:true,sandboxParts:this.cfg.sandboxParts||[]}));
     rig.add(this._buildChibiEgo());
     const lamp=new THREE.PointLight(0xff007f,5,14,1); lamp.position.set(0,1,1); rig.add(lamp);
     rig.visible=false; this.scene.add(rig); this.tpRig=rig;
@@ -956,7 +963,16 @@ export class Omni3DEngine {
     // Cinematic invulnerability: never die during the level intro or the
     // boss outro (the first enemies wake ~2.3s in, inside the intro window).
     if((this.intro&&this.intro.active)||this.outro) return;
-    if(this.shieldUntil>performance.now()){ this.shieldUntil=0; this._shieldFlareUntil=performance.now()+700; this._emit('shield',{}); this._emitHud('SHIELD ABSORBED',false); return; }
+    if(this.shieldUntil>performance.now()){
+      // BUILD 0.05 — Shield Booster (cfg.sandboxParts): the shield holds
+      // 2 charges instead of 1, so it absorbs two hits per activation
+      // before going down. Charges are set when the ability starts
+      // (abilities.js); a missing value means 1 (the plain shield).
+      const charges=this.shieldCharges==null?1:this.shieldCharges;
+      this.shieldCharges=charges-1; this._shieldFlareUntil=performance.now()+700; this._emit('shield',{}); this._emitHud(charges>1?`SHIELD ABSORBED (${charges-1} LEFT)`:'SHIELD ABSORBED',false);
+      if(this.shieldCharges<=0) this.shieldUntil=0;
+      return;
+    }
     dmg*=this.cfg.rules.damageScale; this.health=Math.max(0,this.health-dmg); this.combo=1; this._emit('damage',{amount:dmg,health:this.health});
     if(src){ const now=performance.now()/1000; this.lastHit={pos:src.clone(),t:now}; this.hitFocus={pos:src.clone(),until:now+1.5}; } // camera swings to whatever hit you
     this.recoilVel.set((Math.random()-0.5)*16,(Math.random()-0.5)*16,6);
@@ -1067,7 +1083,7 @@ export class Omni3DEngine {
     if(R.scoring){ const o=R.scoring({kind:u.kind,boss:u.isBoss,base,combo:this.combo,difficulty:this.cfg.difficulty,value:v},this); if(typeof o==='number') v=o; }
     return v;
   }
-  _buildCart(){ const parts=this.cfg.cartParts; if(parts&&parts.length) this.cockpit.add(buildCartParts(parts,this.cfg.primaryColor,this.cfg.secondaryColor)); this._collectCartGlow(); }
+  _buildCart(){ const parts=this.cfg.cartParts; if(parts&&parts.length) this.cockpit.add(buildCartParts(parts,this.cfg.primaryColor,this.cfg.secondaryColor,{sandboxParts:this.cfg.sandboxParts||[]})); this._collectCartGlow(); }
   /** Collect the cart's ability-glow materials (tagged in cart.js) from the
    * cockpit cart + the third-person rig, so ability state can brighten
    * them: brake-glow rings flare while braking, exhaust tips brighten in
@@ -1094,13 +1110,18 @@ export class Omni3DEngine {
     for(const mt of cg.overdrive) mt.emissiveIntensity=this.overdrive?2.6:1.6;
     const flaring=now<(this._shieldFlareUntil||0);
     for(const mt of cg.shieldRing) mt.opacity=flaring?0.95:mt.userData.shieldRingBase;
-    for(const mt of cg.shieldX) mt.emissiveIntensity=flaring?3.2:1.8;
+    // BUILD 0.05 — with the Shield Booster the X idles brighter (2.4, as
+    // built in cart.js), not at the plain shield's 1.8.
+    const shieldXBase=(this.cfg.sandboxParts||[]).includes('shield')?2.4:1.8;
+    for(const mt of cg.shieldX) mt.emissiveIntensity=flaring?3.2:shieldXBase;
   }
   /** Trigger an unlocked ability (see abilities.js). Returns false if locked or cooling down. */
   useAbility(id){
     const A=ABILITIES[id], now=performance.now(); if(!A||!this.cfg.abilities.includes(id)||this.finished) return false;
     const st=this.abilityState[id]||(this.abilityState[id]={readyAt:0,until:0}); if(now<st.readyAt) return false;
-    st.until=now+A.duration*1000; st.readyAt=now+A.cooldown*1000; if(A.start) A.start(this); this._emit('ability',{id}); this.audio.playChime(); return true;
+    // BUILD 0.05 — Headlight Orb: the LANTERN burns 10s instead of 6s.
+    const durMs=id==='lantern'?railLanternDurationMs(this.cfg.sandboxParts||[]):A.duration*1000;
+    st.until=now+durMs; st.readyAt=now+A.cooldown*1000; if(A.start) A.start(this); this._emit('ability',{id}); this.audio.playChime(); return true;
   }
   _tickAbilities(){ const now=performance.now(); for(const id in this.abilityState){ const st=this.abilityState[id]; if(st.until&&now>=st.until){ st.until=0; const A=ABILITIES[id]; if(A&&A.end) A.end(this); } } }
   _abilityView(){ const now=performance.now(); return this.cfg.abilities.map(id=>{ const A=ABILITIES[id]; if(!A) return null; const st=this.abilityState[id]||{readyAt:0,until:0}; return {id,label:A.label,desc:A.desc,active:now<st.until,ready:now>=st.readyAt,pct:Math.max(0,Math.min(1,1-(st.readyAt-now)/(A.cooldown*1000)))}; }).filter(Boolean); }
@@ -1212,6 +1233,12 @@ export class Omni3DEngine {
       if(this.finished) return; // outro fade can finish the level mid-tick
       if(this._velInit) this.playerVel.lerp(loc.position.clone().sub(this._prevPos).divideScalar(Math.max(dt,0.001)),0.2); this._prevPos.copy(loc.position); this._velInit=true;
       this.playerLight.position.copy(cam.position);
+      // BUILD 0.05 — while the LANTERN burns, the cart's own light runs
+      // brighter; with the Headlight Orb fitted it runs brighter still and
+      // reaches further (the orb/beam visuals come from cart.js).
+      const _hl=(this.cfg.sandboxParts||[]).includes('headlight');
+      this.playerLight.intensity=this.lantern?(_hl?18:12):8;
+      this.playerLight.distance=this.lantern&&_hl?90:60;
       // Shadow frustum follows the camera so the 1024 map stays sharp nearby.
       this.sun.position.copy(cam.position).add(new THREE.Vector3(25,50,30)); this.sun.target.position.copy(cam.position); this.sun.target.updateMatrixWorld();
       if(this._bossLight){ const bu=this.boss.userData; if(bu.alive&&this.boss.visible){ this._bossLight.visible=true; this._bossLight.position.copy(this.boss.position).addScaledVector(cam.position.clone().sub(this.boss.position).normalize(),10); this._bossLight.position.y+=3; } else this._bossLight.visible=false; }

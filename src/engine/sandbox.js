@@ -22,10 +22,16 @@ export const SANDBOX_DEV_KEY = 'dreamworld-sandbox-dev-v1';
 export function loadSandboxDev() {
   try {
     const raw = localStorage.getItem(SANDBOX_DEV_KEY);
-    if (!raw) return { parts: [], guideDismissed: false };
+    if (!raw) return { parts: [], equipped: [], guideDismissed: false };
     const d = JSON.parse(raw);
-    return { parts: Array.isArray(d.parts) ? d.parts : [], guideDismissed: !!d.guideDismissed };
-  } catch { return { parts: [], guideDismissed: false }; }
+    // BUILD 0.05: `equipped` = parts fitted in the Dream Central cart
+    // builder (a subset of found `parts`). Intersected with found on load
+    // so a stale entry can never equip a part that was cleared or never
+    // found. Lives under the dev key only — never the main save.
+    const parts = Array.isArray(d.parts) ? d.parts : [];
+    const equipped = (Array.isArray(d.equipped) ? d.equipped : []).filter((id) => parts.includes(id));
+    return { parts, equipped, guideDismissed: !!d.guideDismissed };
+  } catch { return { parts: [], equipped: [], guideDismissed: false }; }
 }
 export function saveSandboxDev(d) {
   try { localStorage.setItem(SANDBOX_DEV_KEY, JSON.stringify(d)); } catch { /* ignore */ }
@@ -528,10 +534,12 @@ export class SandboxScene {
     }
   }
   /** Clear all 8 sandbox parts (dev panel) — the hunt starts over. Never
-   * touches the main save (dreamworld-save-v1). */
+   * touches the main save (dreamworld-save-v1). Also clears the builder's
+   * equipped set (BUILD 0.05): equipped is a subset of found, so a cleared
+   * hunt cannot leave a part fitted that no longer exists. */
   clearParts() {
     this.collected = new Set();
-    this.dev = { ...loadSandboxDev(), parts: [] };
+    this.dev = { ...loadSandboxDev(), parts: [], equipped: [] };
     saveSandboxDev(this.dev);
     // Restore the part meshes too — _collectPart hides them (found=true,
     // visible=false) and the pickup loop skips found parts, so without this

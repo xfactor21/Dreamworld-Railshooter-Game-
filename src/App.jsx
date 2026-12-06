@@ -11,6 +11,7 @@ import { VOICE_CLIPS } from './engine/voiceClips.js';
 import { loadDev, saveDev, DEV_SPEEDS, DEV_TAP_COUNT, DEV_TAP_WINDOW_MS } from './engine/devmode.js';
 import { loadDifficulty, saveDifficulty, DIFFICULTIES, DIFFICULTY_IDS } from './engine/difficulty.js';
 import { SandboxScene, loadSandboxDev, saveSandboxDev } from './engine/sandbox.js';
+import { CUSTOM_PARTS, STAGE_NAMES, cartStage, equippedForStage } from './engine/cartCustom.js';
 
 // Menu wordmark: Chris's "xFactor in Dreamworld" art, white-keyed to transparent
 // (flood-fill + counters, 1px choke, 0.6 blur) with the grey letter fill lifted
@@ -136,7 +137,7 @@ function SplashScreen({ onDone }) {
   );
 }
 
-const BUILD = '0.04'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+const BUILD = '0.05'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
 // hot-swap from the stand-in the moment the rig is ready. One-shot promise:
 // it is cleared once a rig is consumed or disposed, because a rig's
@@ -609,6 +610,56 @@ export default function App() {
   };
   const exitSandbox = () => { setSandboxPaused(false); setScreen(sandboxReturnRef.current || 'landing'); };
   const dismissSandboxGuide = () => { saveSandboxDev({ ...loadSandboxDev(), guideDismissed: true }); setSandboxGuideOpen(false); };
+  // ---- Cart builder — CART WORKS (BUILD 0.05). Dev-mode only: the panel
+  // opens over the Dream Central hub and the camera eases to the cart in
+  // the east bay so the player watches it change as parts are fitted.
+  // Found parts come from the sandbox (dev key); equipped parts are a
+  // subset of found, stage-gated (a part only fits at or after its stage).
+  // Unfound parts show as locked with NO hiding-spot hint. Equips persist
+  // under the dev key only — the main save is never touched.
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [builderState, setBuilderState] = useState(null);
+  const refreshBuilderState = () => {
+    const dev = loadSandboxDev();
+    const parts = applyUpgrades(resolveConfig({}), ownedRef.current).cartParts;
+    // Equipped is always a subset of found AND legal at the current stage —
+    // a stale stored list (e.g. Stage 4 parts kept across a new game) is
+    // filtered here and the stored list self-heals to match.
+    const equipped = equippedForStage((dev.equipped || []).filter((id) => (dev.parts || []).includes(id)), parts);
+    if (equipped.length !== (dev.equipped || []).length) saveSandboxDev({ ...dev, equipped });
+    const st = { found: dev.parts || [], equipped, stage: cartStage(parts), cartParts: parts };
+    setBuilderState(st);
+    return st;
+  };
+  const openCartBuilder = () => {
+    refreshBuilderState();
+    setBuilderOpen(true);
+    const qs = questRef.current;
+    if (qs && qs.cart) {
+      const cp = qs.cart.position;
+      qs.focus(qs.cart, 3600, { camPos: [cp.x - 6.5, 4.2, cp.z + 7.5] });
+      qs.focusPos.y = 2.2; // look at the cart body, not the platform base
+    }
+  };
+  const closeCartBuilder = () => { setBuilderOpen(false); questRef.current?.releaseFocus?.(); };
+  const toggleEquip = (id) => {
+    const def = CUSTOM_PARTS.find((p) => p.id === id);
+    if (!def) return;
+    const dev = loadSandboxDev();
+    const found = dev.parts || [];
+    const parts = applyUpgrades(resolveConfig({}), ownedRef.current).cartParts;
+    const stage = cartStage(parts);
+    // Backstop for the UI gating: found + stage only. Never equips a part
+    // the player has not found, or one above the cart's current stage.
+    if (!found.includes(id) || stage < def.minStage) return;
+    const equipped = [...(dev.equipped || [])];
+    const ix = equipped.indexOf(id);
+    if (ix >= 0) equipped.splice(ix, 1); else equipped.push(id);
+    const legal = equippedForStage(equipped, parts);
+    saveSandboxDev({ ...dev, equipped: legal });
+    setBuilderState({ found, equipped: legal, stage, cartParts: parts });
+    questRef.current?.setSandboxParts?.(legal); // the hub cart rebuilds live
+  };
   // Sandbox portal -> real destination (fade to black, then switch screens).
   // Real World is handled inside the scene (placeholder room), so it never
   // reaches this handler.
@@ -741,7 +792,11 @@ export default function App() {
     if (screen === 'quest') {
       setQuestFade(0);
       const N = NIGHTS[night], parts = applyUpgrades(resolveConfig({}), ownedRef.current).cartParts;
-      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, settings: settingsRef.current, devSandbox: devRef.current.enabled }, { onState: setQstate, onDialogue: showLine, onSandbox: () => enterSandbox('quest'), onComplete: () => {
+      // BUILD 0.05 — the hub cart carries the builder-equipped Nightmare
+      // Town parts (dev key only, and only while dev mode is on; with dev
+      // off the cart is the plain story cart). Filtered to the current
+      // stage so a stale stored equip can never ride early.
+      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, sandboxParts: devRef.current.enabled ? equippedForStage(loadSandboxDev().equipped || [], parts) : [], settings: settingsRef.current, devSandbox: devRef.current.enabled }, { onState: setQstate, onDialogue: showLine, onSandbox: () => enterSandbox('quest'), onComplete: () => {
         // S1: grant the quest's required unlocks here, not only per-objective. A normal completion
         // already got them (Set dedupe = no-op); a SKIP gets them too, so the cart is never invisible.
         const missing = N.quest.objectives.filter((o) => !o.optional && o.unlocks && !ownedRef.current.includes(o.unlocks)).map((o) => o.unlocks);
@@ -777,6 +832,11 @@ export default function App() {
       ? allOwned.filter((id) => id === 'cart-base' || (!mirrorAllOff && !mirrorOff.includes(id)))
       : ownedRef.current;
     const cfg = applyUpgrades(resolveConfig(base), mode === 'story' ? ownedRef.current : mirrorIds);
+    // BUILD 0.05 — equipped Nightmare Town parts ride on the rail (visuals
+    // + gameplay effects, see cartCustom.js). Dev key only, dev mode only,
+    // filtered to the current stage; with dev off the rail cart is the plain
+    // story cart. Applies to the next ride, like the mirror toggles above.
+    cfg.sandboxParts = devRef.current.enabled ? equippedForStage(loadSandboxDev().equipped || [], cfg.cartParts) : [];
     const e = new Omni3DEngine(el, cfg, {
       onStateUpdate: (s) => setHud((p) => ({ ...p, ...s })),
       onReticle: (x, y, lock, cine) => {
@@ -1075,6 +1135,7 @@ export default function App() {
             </div>
             <div className="flex gap-2 pointer-events-auto hud-interactive">
               {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-amber-400/50 text-amber-300 text-[10px] font-bold">⚙ DEV</button>}
+              {dev.enabled && <button onClick={openCartBuilder} className="px-3 py-2 rounded-xl bg-[#ff007f]/90 border border-[#ff2e9a] text-white text-[10px] font-black tracking-widest active:scale-95">🔧 CART WORKS</button>}
               {/* Settings gear: opens pause (the in-game settings) and is a
                   dev-mode tap target — 5 fast taps toggles dev mode. */}
               <button onClick={() => { onSettingsIconTap(); openPause(); }} aria-label="Settings" className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
@@ -1093,6 +1154,48 @@ export default function App() {
               ? <div className="pointer-events-auto hud-interactive"><Joystick onChange={(x, y) => questRef.current?.setMoveInput(x, y)} /></div>
               : <div className="pointer-events-auto hud-interactive px-3.5 py-2 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/30 text-[11px] font-bold text-[#00f3ff]">{(settings.questControl || 'stick') === 'tap' ? 'TAP TO WALK' : 'WASD / ARROWS TO MOVE'}</div>}
             <p className="text-[10px] text-gray-400 text-right">{(settings.questControl || 'stick') === 'stick' ? 'Left: move • drag to turn • tap to walk' : (settings.questControl || 'stick') === 'tap' ? 'Tap to walk • drag to turn' : 'WASD: move • drag to turn'}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Cart builder — CART WORKS (BUILD 0.05, dev mode only). Bottom sheet
+          over the hub; the camera is already eased onto the cart in the east
+          bay, so equips show live on the 3D cart behind this panel. Unfound
+          parts show as locked with NO hiding-spot hint. */}
+      {screen === 'quest' && builderOpen && builderState && (
+        <div className="absolute inset-x-0 bottom-0 z-40 px-4 pb-4 pointer-events-none">
+          <div className="pointer-events-auto hud-interactive max-w-md mx-auto max-h-[62vh] overflow-y-auto rounded-2xl bg-[#0e051a]/95 border border-[#ff007f]/60 p-4 space-y-3 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-black tracking-widest text-[#ff2e9a] uppercase">Dream Central • Cart Works</p>
+                <h2 className="text-lg font-black tracking-widest">CUSTOMIZE THE CART</h2>
+                <p className="text-[11px] text-gray-400">Stage {builderState.stage} — {STAGE_NAMES[builderState.stage]} • {builderState.found.length}/8 found • {builderState.equipped.length} equipped</p>
+              </div>
+              <button onClick={closeCartBuilder} aria-label="Close cart builder" className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 text-xs font-black shrink-0">✕</button>
+            </div>
+            <div className="space-y-2">
+              {CUSTOM_PARTS.map((def) => {
+                const isEquipped = builderState.equipped.includes(def.id);
+                const isFound = builderState.found.includes(def.id);
+                const stageOk = builderState.stage >= def.minStage;
+                const status = isEquipped ? 'equipped' : !isFound ? 'unfound' : !stageOk ? 'stage-locked' : 'ready';
+                return (
+                  <div key={def.id} className={`rounded-xl border p-3 ${status === 'equipped' ? 'border-[#ff007f] bg-[#ff007f]/15' : 'border-white/15 bg-[#130724]'}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span><span className="text-[9px] font-black tracking-widest text-[#00f3ff] uppercase">{def.slot}</span><span className="block text-sm font-black">{def.name}</span></span>
+                      {status === 'equipped' && <button onClick={() => toggleEquip(def.id)} className="px-3 py-2 rounded-xl bg-[#ff007f] text-white text-[11px] font-black shrink-0 active:scale-95">✓ EQUIPPED — REMOVE</button>}
+                      {status === 'ready' && <button onClick={() => toggleEquip(def.id)} className="px-3 py-2 rounded-xl border border-[#ff007f] bg-[#ff007f]/10 text-white text-[11px] font-black shrink-0 active:scale-95">EQUIP</button>}
+                      {status === 'stage-locked' && <span className="px-3 py-2 rounded-xl border border-white/10 bg-white/5 text-gray-500 text-[11px] font-black shrink-0">🔒 NEEDS STAGE {def.minStage}</span>}
+                      {status === 'unfound' && <span className="px-3 py-2 rounded-xl border border-white/10 bg-white/5 text-gray-500 text-[11px] font-black shrink-0">🔒 NOT FOUND YET</span>}
+                    </div>
+                    <p className="text-[11px] text-gray-400 mt-1">{def.effect}</p>
+                    {status === 'stage-locked' && <p className="text-[10px] text-amber-300/90 mt-1">Found, but this cart is only Stage {builderState.stage} ({STAGE_NAMES[builderState.stage]}). Reach Stage {def.minStage} ({STAGE_NAMES[def.minStage]}) to fit it.</p>}
+                    {status === 'unfound' && <p className="text-[10px] text-gray-500 mt-1">Find it in the Nightmare Town sandbox (dev mode) to fit it here.</p>}
+                  </div>
+                );
+              })}
+            </div>
+            <p className="text-[10px] text-gray-500 text-center">Parts are found in the Nightmare Town sandbox (dev mode) and fitted here. Equipped parts ride on the rail — visuals + speed, handling, lantern and shield effects. Open frame at every stage; Ego always visible.</p>
           </div>
         </div>
       )}
@@ -1168,6 +1271,7 @@ export default function App() {
             <div className="w-full p-5 rounded-2xl bg-[#110622] border border-[#00f3ff]/30 space-y-2">
               <p className="text-[11px] text-gray-400 uppercase font-bold">Signs noticed</p><p className="text-sm"><b className="text-[#00f3ff]">{owned.filter((id) => /^sign-\d$/.test(id)).length}</b> of 4{owned.some((id) => id.startsWith('sign-bonus')) ? ' • the Third X found' : ''} • Ego feels stronger</p>
               <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Cart parts</p><p className="text-sm">{c.cartParts.join(' • ') || 'none yet'}</p>
+              {dev.enabled && (() => { const kit = equippedForStage(loadSandboxDev().equipped || [], c.cartParts); return (<><p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Nightmare Town kit</p><p className="text-sm">{kit.length ? CUSTOM_PARTS.filter((p) => kit.includes(p.id)).map((p) => p.name).join(' • ') : 'none equipped — fit parts in CART WORKS (dev mode, quest hub)'}</p></>); })()}
               <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Abilities</p>
               {c.abilities.length ? c.abilities.map((id) => <p key={id} className="text-sm"><b className="text-[#00f3ff]">{ABILITIES[id].label}</b> — {ABILITIES[id].desc}</p>) : <p className="text-sm text-gray-400">none yet</p>}
             </div>
@@ -1303,7 +1407,7 @@ export default function App() {
               </div>
               <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest pt-2">Sandbox — hidden dev world</p>
               <button onClick={() => { setDevPanelOpen(false); enterSandbox(); }} className="w-full py-3 rounded-xl border border-[#ff2e9a]/60 bg-[#ff2e9a]/15 text-sm font-black tracking-widest">🏁 SANDBOX — NIGHTMARE TOWN</button>
-              <p className="text-[10px] text-gray-500">Free-roam driving, 4 portals to real places, 8 hidden cart parts. Dev mode only — nobody else sees it.</p>
+              <p className="text-[10px] text-gray-500">Free-roam driving, 4 portals to real places, 8 hidden cart parts. Dev mode only — nobody else sees it. Found parts are fitted in the Dream Central cart builder (CART WORKS button, quest hub).</p>
               <div className="grid grid-cols-2 gap-2">
                 <button disabled={screen !== 'sandbox'} onClick={() => sandboxRef.current?.testShieldHit()} className="py-2.5 rounded-xl border border-[#ff007f]/50 bg-[#ff007f]/10 text-[11px] font-black disabled:opacity-40">🛡 TEST SHIELD HIT</button>
                 <button onClick={() => { const sb = sandboxRef.current; if (sb) sb.clearParts(); else { try { localStorage.setItem('dreamworld-sandbox-dev-v1', JSON.stringify({ parts: [], guideDismissed: false })); } catch { /* ignore */ } } }} className="py-2.5 rounded-xl border border-white/20 bg-white/5 text-[11px] font-black">CLEAR SANDBOX PARTS</button>

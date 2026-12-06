@@ -337,6 +337,14 @@ export class QuestScene {
     this._sandboxGateRing = ring;
   }
   setCartParts(parts) { this.cfg.cartParts = parts; this._rebuildCart(); }
+  /** BUILD 0.05 — cart customization: fit the equipped Nightmare Town
+   * parts (dev key only) onto the hub cart and rebuild it live, so the
+   * player watches the cart change in the CART WORKS bay as they equip /
+   * unequip in the builder panel. Story parts are untouched. */
+  setSandboxParts(parts) { this.cfg.sandboxParts = [...(parts || [])]; this._rebuildCart(); }
+  /** Release a focus close-up (e.g. when the cart-builder panel closes)
+   * so the camera eases back to following the player. */
+  releaseFocus() { this.focusUntil = 0; this.focusCamPos = null; }
   // ---- world
   _buildArea() {
     const R = this.cfg.area.radius, st = this.cfg.area.style, c = this.cfg;
@@ -778,7 +786,7 @@ export class QuestScene {
     const stone = new THREE.MeshStandardMaterial({ color: 0x1a0f22, roughness: 0.85, metalness: 0.2 });
     const base = new THREE.Mesh(new THREE.CylinderGeometry(3, 3.4, 0.5, 28), stone); base.position.y = 0.25; base.receiveShadow = true; base.castShadow = true; this.cart.add(base);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(3, 0.08, 8, 40), mat(c.secondaryColor, 1.1)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.52; this.cart.add(rim);
-    const parts = buildCartParts(c.cartParts, c.primaryColor, c.secondaryColor, { baseCart: true }); parts.scale.setScalar(1.5); // Wheels sit on the platform: wheel line local y=-1.4, radius 0.45, x1.5 -> centre 2.1, base 0.675, so y 3.28 puts the tyres on the platform top (0.5).
+    const parts = buildCartParts(c.cartParts, c.primaryColor, c.secondaryColor, { baseCart: true, sandboxParts: c.sandboxParts || [] }); parts.scale.setScalar(1.5); // Wheels sit on the platform: wheel line local y=-1.4, radius 0.45, x1.5 -> centre 2.1, base 0.675, so y 3.28 puts the tyres on the platform top (0.5).
     parts.position.y = 3.28; this.cart.add(parts);
     // Dedicated bay light: a pink point light above the cart so it reads
     // clearly in its section and pops in the prologue close-up.
