@@ -5,8 +5,17 @@ import { MenuParallax } from './engine/menuParallax.js';
 import wordmarkB64 from './assets/wordmark.png.b64?raw';
 import themeB64 from './assets/dreamworld-theme-105s.mp3.b64?raw';
 import hubB64 from './assets/dreamworld-hub-ghostx.mp3.b64?raw';
-import splashHB64 from './assets/dreamworld-splash-v3.mp4.b64?raw';
-import splashVB64 from './assets/dreamworld-splash-v3-vertical.mp4.b64?raw';
+import splashChrisB64 from './assets/splash-chris.png.b64?raw';
+import splashEgoB64 from './assets/splash-ego.png.b64?raw';
+import splashSplitB64 from './assets/splash-split.png.b64?raw';
+import splashWmChrisB64 from './assets/splash-wm-chris.png.b64?raw';
+import splashWmEgoB64 from './assets/splash-wm-ego.png.b64?raw';
+import splashWmXfactorB64 from './assets/splash-wm-xfactor.png.b64?raw';
+import splashWmInB64 from './assets/splash-wm-in.png.b64?raw';
+import splashWmDreamworldB64 from './assets/splash-wm-dreamworld.png.b64?raw';
+import splashWmTapB64 from './assets/splash-wm-tap.png.b64?raw';
+import splashBoltBigB64 from './assets/splash-bolt-big.png.b64?raw';
+import splashBoltSmallB64 from './assets/splash-bolt-small.png.b64?raw';
 import { VOICE_CLIPS } from './engine/voiceClips.js';
 import { loadDev, saveDev, DEV_SPEEDS, DEV_TAP_COUNT, DEV_TAP_WINDOW_MS } from './engine/devmode.js';
 import { loadDifficulty, saveDifficulty, DIFFICULTIES, DIFFICULTY_IDS } from './engine/difficulty.js';
@@ -57,22 +66,25 @@ const HUB_GHOSTX_URL = (() => {
 })();
 if (typeof window !== 'undefined' && HUB_GHOSTX_URL) window.OMNI_MUSIC = { ...(window.OMNI_MUSIC || {}), hubGhostX: HUB_GHOSTX_URL };
 
-// Splash videos: the v3 wordmark splash (silent — no audio track, because a
-// browser cannot autoplay audio). The tap on the splash is the user gesture
-// that unlocks audio, so the theme starts on the title screen after the tap.
-// Both orientations embedded as base64 (same mechanism as the theme/stills/GLB).
-// Vertical is primary for mobile/pitching; horizontal for desktop/landscape.
-// Served as Blob URLs like the theme (data URIs are flaky for media).
-const b64ToBlobUrl = (b64, type) => {
-  try {
-    const bin = atob(b64.trim());
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return URL.createObjectURL(new Blob([bytes], { type }));
-  } catch { return ''; }
+// Splash images (BUILD 0.08): Chris's 3 keyed character images (v4 keying,
+// splash-draft-v6) + the v3 variant-A wordmark layers + the v6 lightning
+// bolts, all embedded as base64 (same mechanism as the wordmark/stills/GLB)
+// so the single-file build carries them. The v3 splash videos are no longer
+// imported (their .b64 files stay in src/assets as history, but Vite only
+// bundles imported assets, so they drop out of dist/).
+const SPLASH_IMG = {
+  chris: 'data:image/png;base64,' + splashChrisB64,
+  ego: 'data:image/png;base64,' + splashEgoB64,
+  split: 'data:image/png;base64,' + splashSplitB64,
+  wmChris: 'data:image/png;base64,' + splashWmChrisB64,
+  wmEgo: 'data:image/png;base64,' + splashWmEgoB64,
+  wmXfactor: 'data:image/png;base64,' + splashWmXfactorB64,
+  wmIn: 'data:image/png;base64,' + splashWmInB64,
+  wmDreamworld: 'data:image/png;base64,' + splashWmDreamworldB64,
+  wmTap: 'data:image/png;base64,' + splashWmTapB64,
+  boltBig: 'data:image/png;base64,' + splashBoltBigB64,
+  boltSmall: 'data:image/png;base64,' + splashBoltSmallB64,
 };
-const SPLASH_H_URL = b64ToBlobUrl(splashHB64, 'video/mp4');
-const SPLASH_V_URL = b64ToBlobUrl(splashVB64, 'video/mp4');
 
 /** Title-screen background: the procedural 4-layer parallax canvas (z-0) behind
  * the menu UI. The zoom/fade of the start transition is CSS on this wrapper —
@@ -99,46 +111,146 @@ function MenuParallaxBg({ leaving }) {
   );
 }
 
-/** Splash screen: the v3 wordmark video, FIRST screen before the title.
- * Plays the matching video — VERTICAL when the viewport is portrait
- * (aspect < 1), HORIZONTAL when landscape — fullscreen, autoplay, muted,
- * playsInline. It is silent, so there is no autoplay block. Tap anywhere
- * fades out (~0.6s) to the title screen; that tap is the user gesture that
- * unlocks audio, so the theme starts when the title appears (useMusic
- * attempts play on mount, inside the gesture's activation window). If the
- * video ends (18s) without a tap, it holds on the last frame — the video's
- * own "tap to continue" text stays visible — and never auto-advances, so
- * the theme can only start after a gesture. The video is shown with
- * object-contain (not cover): the wordmark must never be cropped, and the
- * near-black video background makes the letterbox bars invisible. */
+/** Splash screen (BUILD 0.08): the in-code animated intro, FIRST screen
+ * before the title. Chris's direction (Dec 6): one character fades in and
+ * the corresponding wordmark fades in too, then both fade out, then the
+ * next — then the split (xFactor) fades in after lightning. Slow,
+ * cinematic fades on pitch black (the v6 look), no video: the old v3 MP4
+ * does not decode in this sandbox's Chromium, and an in-code sequence is
+ * verifiable beat-by-beat in the harness.
+ *
+ * Beats (seconds, pitch black throughout):
+ *   Chris + CHRIS wordmark:  fade in 0.8-1.8, hold (slow push-in), out 3.2-4.2
+ *   Ego + EGO wordmark:      fade in 4.2-5.2, hold (push-in), out 6.6-7.6
+ *   Lightning:               3 small bolts stagger 7.6-8.4, big bolt draws
+ *                            down 8.45-8.7, one giant flash peaks ~8.95
+ *   Split (xFactor):         fades in 9.3-10.3 as the flash dies, holds
+ *                            with a pulsing seam glow, out 11.2-12.0
+ *   Wordmark lockup:         "xFactor" 11.6-12.6, "in" 12.6-13.2,
+ *                            "DREAMWORLD" lands 13.2-14.2 (scale .94->1),
+ *                            "tap to continue" 14.2-15.0, then holds.
+ * Tap anywhere fades out (~0.6s) to the title screen; that tap is the user
+ * gesture that unlocks audio, so the theme starts when the title appears
+ * (same as the old video splash). It never auto-advances: after 15s it
+ * holds on the lockup + a gently pulsing "tap to continue".
+ * Test hooks (harness only): window.__splashSeek(seconds) jumps the
+ * sequence to any beat and pauses the clock there;
+ * window.__splashResume() restarts real-time playback;
+ * window.__splashT() reads the clock. */
+const SPLASH_FADE = (t, a, b, c, d) => {
+  if (t < a || t >= d) return 0;
+  if (t < b) return (t - a) / (b - a);
+  if (t < c) return 1;
+  return 1 - (t - c) / (d - c);
+};
 function SplashScreen({ onDone }) {
   const [isPortrait, setIsPortrait] = useState(() => typeof window !== 'undefined' && window.innerHeight > window.innerWidth);
   const [fading, setFading] = useState(false);
+  const [t, setT] = useState(0);
   const timerRef = useRef(null);
+  const t0Ref = useRef(typeof performance !== 'undefined' ? performance.now() : 0);
   useEffect(() => {
     const onResize = () => setIsPortrait(window.innerHeight > window.innerWidth);
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
+    let raf;
+    let last = -1;
+    // Pause support (harness only): when pausedAt is not null the clock is
+    // frozen at that beat, so the harness can probe/screenshot at leisure.
+    // __splashSeek pauses; __splashResume restarts real-time playback.
+    let pausedAt = null;
+    const clock = () => (pausedAt !== null ? pausedAt : (performance.now() - t0Ref.current) / 1000);
+    const tick = (now) => {
+      const s = pausedAt !== null ? pausedAt : (now - t0Ref.current) / 1000;
+      // ~30fps state updates; the 0.1s CSS opacity transitions smooth it.
+      if (s - last > 0.033) { last = s; setT(s); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    window.__splashSeek = (s) => { pausedAt = s; last = s; setT(s); };
+    window.__splashResume = () => {
+      if (pausedAt !== null) { t0Ref.current = performance.now() - pausedAt * 1000; pausedAt = null; }
+    };
+    window.__splashT = () => clock();
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
+      cancelAnimationFrame(raf);
+      delete window.__splashSeek;
+      delete window.__splashResume;
+      delete window.__splashT;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, []);
-  const src = isPortrait ? SPLASH_V_URL : SPLASH_H_URL;
   const done = () => {
     if (fading) return;
     setFading(true);
     timerRef.current = setTimeout(onDone, 600);
   };
+  // Character push-in: scale 1.00 -> 1.04 across the hold.
+  const pushIn = (t0, t1) => 1 + 0.04 * Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
+  const charStyle = (op, scale) => ({
+    opacity: op, transform: `scale(${scale})`,
+    transition: 'opacity 0.1s linear, transform 0.1s linear',
+    height: isPortrait ? undefined : '74vh', width: isPortrait ? '86vw' : undefined,
+    maxHeight: '76vh', maxWidth: '88vw', objectFit: 'contain',
+  });
+  const wmStyle = (op, w) => ({
+    opacity: op, transition: 'opacity 0.1s linear',
+    width: w, maxWidth: '86vw', height: 'auto',
+  });
+  const oChris = SPLASH_FADE(t, 0.8, 1.8, 3.2, 4.2);
+  const oWmChris = SPLASH_FADE(t, 1.1, 1.9, 3.2, 4.2);
+  const oEgo = SPLASH_FADE(t, 4.2, 5.2, 6.6, 7.6);
+  const oWmEgo = SPLASH_FADE(t, 4.5, 5.3, 6.6, 7.6);
+  const oBolt1 = SPLASH_FADE(t, 7.6, 7.68, 7.78, 7.9);
+  const oBolt2 = SPLASH_FADE(t, 7.9, 7.98, 8.08, 8.2);
+  const oBolt3 = SPLASH_FADE(t, 8.2, 8.26, 8.34, 8.45);
+  const boltDraw = Math.min(1, Math.max(0.05, (t - 8.45) / 0.25));
+  const oBoltBig = t < 8.45 ? 0 : SPLASH_FADE(t, 8.45, 8.55, 8.7, 9.0);
+  const oFlash = SPLASH_FADE(t, 8.9, 9.0, 9.1, 9.6) * 0.92;
+  const oSplit = SPLASH_FADE(t, 9.3, 10.3, 11.2, 12.0);
+  const seam = 14 + 8 * Math.sin((t - 10.2) * 3);
+  const oXf = SPLASH_FADE(t, 11.6, 12.6, Infinity, Infinity);
+  const oIn = SPLASH_FADE(t, 12.6, 13.2, Infinity, Infinity);
+  const oDw = SPLASH_FADE(t, 13.2, 14.2, Infinity, Infinity);
+  const dwScale = 0.94 + 0.06 * Math.min(1, Math.max(0, (t - 13.2) / 1.0));
+  const oTapBase = SPLASH_FADE(t, 14.2, 15.0, Infinity, Infinity);
+  const oTap = oTapBase * (t >= 15 ? 0.7 + 0.3 * Math.sin((t - 15) * 2.4) : 1);
   return (
-    <div onPointerDown={done} className="absolute inset-0 z-50 bg-black cursor-pointer" style={{ opacity: fading ? 0 : 1, transition: 'opacity 0.6s ease' }}>
-      <video key={src} src={src} autoPlay muted playsInline className="w-full h-full object-contain" />
+    <div data-testid="splash" onPointerDown={done} className="absolute inset-0 z-50 bg-black cursor-pointer overflow-hidden" style={{ opacity: fading ? 0 : 1, transition: 'opacity 0.6s ease' }}>
+      {/* Characters: centered bust, wordmark below */}
+      <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ pointerEvents: 'none' }}>
+        <img data-layer="chris" src={SPLASH_IMG.chris} alt="" draggable={false} style={charStyle(oChris, pushIn(1.8, 3.2))} />
+        <img data-layer="wm-chris" src={SPLASH_IMG.wmChris} alt="CHRIS" draggable={false} style={{ ...wmStyle(oWmChris, 'min(46vw, 380px)'), marginTop: '2vh' }} />
+      </div>
+      <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ pointerEvents: 'none' }}>
+        <img data-layer="ego" src={SPLASH_IMG.ego} alt="" draggable={false} style={charStyle(oEgo, pushIn(5.2, 6.6))} />
+        <img data-layer="wm-ego" src={SPLASH_IMG.wmEgo} alt="EGO" draggable={false} style={{ ...wmStyle(oWmEgo, 'min(38vw, 320px)'), marginTop: '2vh' }} />
+      </div>
+      {/* Lightning: small bolts stagger, then the big bolt draws down */}
+      <img data-layer="bolt-small-1" src={SPLASH_IMG.boltSmall} alt="" draggable={false} className="absolute" style={{ opacity: oBolt1, transition: 'opacity 0.08s linear', left: '16%', top: '6%', width: '13vw', maxWidth: 150, transform: 'rotate(-14deg)' }} />
+      <img data-layer="bolt-small-2" src={SPLASH_IMG.boltSmall} alt="" draggable={false} className="absolute" style={{ opacity: oBolt2, transition: 'opacity 0.08s linear', right: '14%', top: '10%', width: '13vw', maxWidth: 150, transform: 'scaleX(-1) rotate(10deg)' }} />
+      <img data-layer="bolt-small-3" src={SPLASH_IMG.boltSmall} alt="" draggable={false} className="absolute" style={{ opacity: oBolt3, transition: 'opacity 0.08s linear', left: '44%', top: '2%', width: '11vw', maxWidth: 130, transform: 'rotate(6deg)' }} />
+      <img data-layer="bolt-big" src={SPLASH_IMG.boltBig} alt="" draggable={false} className="absolute" style={{ opacity: oBoltBig, transition: 'opacity 0.08s linear', left: '50%', top: 0, width: 'min(34vw, 340px)', transform: `translateX(-50%) scaleY(${boltDraw})`, transformOrigin: 'top center' }} />
+      {/* Giant flash: one white pulse */}
+      <div data-layer="flash" className="absolute inset-0" style={{ opacity: oFlash, transition: 'opacity 0.08s linear', background: 'radial-gradient(circle at 50% 40%, rgba(255,255,255,0.95), rgba(255,240,250,0.6) 45%, rgba(255,255,255,0) 75%)' }} />
+      {/* Split face: fades in as the flash dies, seam glow pulses while held */}
+      <div className="absolute inset-0 flex items-center justify-center" style={{ pointerEvents: 'none' }}>
+        <img data-layer="split" src={SPLASH_IMG.split} alt="" draggable={false} style={{ ...charStyle(oSplit, 1), filter: `drop-shadow(0 0 ${seam.toFixed(1)}px rgba(255,46,154,0.6))` }} />
+      </div>
+      {/* Wordmark lockup (v3 variant-A layers): xFactor / in / DREAMWORLD / tap */}
+      <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ pointerEvents: 'none' }}>
+        <img data-layer="wm-xfactor" src={SPLASH_IMG.wmXfactor} alt="xFactor" draggable={false} style={{ ...wmStyle(oXf, 'min(58vw, 420px)') }} />
+        <img data-layer="wm-in" src={SPLASH_IMG.wmIn} alt="in" draggable={false} style={{ ...wmStyle(oIn, '72px'), marginTop: '1.2vh' }} />
+        <img data-layer="wm-dreamworld" src={SPLASH_IMG.wmDreamworld} alt="DREAMWORLD" draggable={false} style={{ ...wmStyle(oDw, 'min(84vw, 680px)'), marginTop: '1.2vh', transform: `scale(${dwScale})`, transition: 'opacity 0.1s linear, transform 0.1s linear' }} />
+        <img data-layer="wm-tap" src={SPLASH_IMG.wmTap} alt="tap to continue" draggable={false} style={{ ...wmStyle(oTap, 'min(38vw, 260px)'), marginTop: '4vh' }} />
+      </div>
     </div>
   );
 }
 
-const BUILD = '0.08'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+const BUILD = '0.09'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
 // hot-swap from the stand-in the moment the rig is ready. One-shot promise:
 // it is cleared once a rig is consumed or disposed, because a rig's
