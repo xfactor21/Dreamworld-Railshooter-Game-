@@ -10,12 +10,15 @@ import splashEgoB64 from './assets/splash-ego.png.b64?raw';
 import splashSplitB64 from './assets/splash-split.png.b64?raw';
 import splashWmChrisB64 from './assets/splash-wm-chris.png.b64?raw';
 import splashWmEgoB64 from './assets/splash-wm-ego.png.b64?raw';
-import splashWmXfactorB64 from './assets/splash-wm-xfactor.png.b64?raw';
-import splashWmInB64 from './assets/splash-wm-in.png.b64?raw';
-import splashWmDreamworldB64 from './assets/splash-wm-dreamworld.png.b64?raw';
+import splashWmXfB64 from './assets/splash-wm-xf.png.b64?raw';
+import splashWmInDwB64 from './assets/splash-wm-indw.png.b64?raw';
 import splashWmTapB64 from './assets/splash-wm-tap.png.b64?raw';
 import splashBoltBigB64 from './assets/splash-bolt-big.png.b64?raw';
-import splashBoltSmallB64 from './assets/splash-bolt-small.png.b64?raw';
+import splashBoltBig2B64 from './assets/splash-bolt-big2.png.b64?raw';
+import splashBoltS1B64 from './assets/splash-bolt-s1.png.b64?raw';
+import splashBoltS2B64 from './assets/splash-bolt-s2.png.b64?raw';
+import splashBoltS3B64 from './assets/splash-bolt-s3.png.b64?raw';
+import splashBoltS4B64 from './assets/splash-bolt-s4.png.b64?raw';
 import { VOICE_CLIPS } from './engine/voiceClips.js';
 import { loadDev, saveDev, DEV_SPEEDS, DEV_TAP_COUNT, DEV_TAP_WINDOW_MS } from './engine/devmode.js';
 import { loadDifficulty, saveDifficulty, DIFFICULTIES, DIFFICULTY_IDS } from './engine/difficulty.js';
@@ -66,24 +69,32 @@ const HUB_GHOSTX_URL = (() => {
 })();
 if (typeof window !== 'undefined' && HUB_GHOSTX_URL) window.OMNI_MUSIC = { ...(window.OMNI_MUSIC || {}), hubGhostX: HUB_GHOSTX_URL };
 
-// Splash images (BUILD 0.08): Chris's 3 keyed character images (v4 keying,
-// splash-draft-v6) + the v3 variant-A wordmark layers + the v6 lightning
-// bolts, all embedded as base64 (same mechanism as the wordmark/stills/GLB)
-// so the single-file build carries them. The v3 splash videos are no longer
-// imported (their .b64 files stay in src/assets as history, but Vite only
-// bundles imported assets, so they drop out of dist/).
+// Splash images (BUILD 0.10): Chris's 3 keyed character images (v4 keying,
+// splash-draft-v6) + his official wordmark images (Dec 6, keyed to
+// transparent; Chris/Ego inverted to white letters with their cyan/pink
+// glow kept) + the new hot-pink lightning bolts (4 distinct small, 2 bold
+// big, generated to match the xFactor cracked style), all embedded as
+// base64 (same mechanism as the wordmark/stills/GLB) so the single-file
+// build carries them. The v3 splash videos are no longer imported (their
+// .b64 files stay in src/assets as history, but Vite only bundles imported
+// assets, so they drop out of dist/). The old text-rendered wordmark layers
+// (wm-xfactor/in/dreamworld) and the old single small bolt are no longer
+// imported either (superseded by the official wordmarks).
 const SPLASH_IMG = {
   chris: 'data:image/png;base64,' + splashChrisB64,
   ego: 'data:image/png;base64,' + splashEgoB64,
   split: 'data:image/png;base64,' + splashSplitB64,
   wmChris: 'data:image/png;base64,' + splashWmChrisB64,
   wmEgo: 'data:image/png;base64,' + splashWmEgoB64,
-  wmXfactor: 'data:image/png;base64,' + splashWmXfactorB64,
-  wmIn: 'data:image/png;base64,' + splashWmInB64,
-  wmDreamworld: 'data:image/png;base64,' + splashWmDreamworldB64,
+  wmXf: 'data:image/png;base64,' + splashWmXfB64,
+  wmInDw: 'data:image/png;base64,' + splashWmInDwB64,
   wmTap: 'data:image/png;base64,' + splashWmTapB64,
   boltBig: 'data:image/png;base64,' + splashBoltBigB64,
-  boltSmall: 'data:image/png;base64,' + splashBoltSmallB64,
+  boltBig2: 'data:image/png;base64,' + splashBoltBig2B64,
+  boltS1: 'data:image/png;base64,' + splashBoltS1B64,
+  boltS2: 'data:image/png;base64,' + splashBoltS2B64,
+  boltS3: 'data:image/png;base64,' + splashBoltS3B64,
+  boltS4: 'data:image/png;base64,' + splashBoltS4B64,
 };
 
 /** Title-screen background: the procedural 4-layer parallax canvas (z-0) behind
@@ -111,27 +122,54 @@ function MenuParallaxBg({ leaving }) {
   );
 }
 
-/** Splash screen (BUILD 0.08): the in-code animated intro, FIRST screen
- * before the title. Chris's direction (Dec 6): one character fades in and
- * the corresponding wordmark fades in too, then both fade out, then the
- * next — then the split (xFactor) fades in after lightning. Slow,
- * cinematic fades on pitch black (the v6 look), no video: the old v3 MP4
- * does not decode in this sandbox's Chromium, and an in-code sequence is
- * verifiable beat-by-beat in the harness.
+/** Splash screen (BUILD 0.10): the in-code animated intro, FIRST screen
+ * before the title. Chris's direction (Dec 6, verbatim): "make the
+ * characters a bit bigger, and move down maybe. And really the bottoms of
+ * the character need to start fading to black at some point so it doesn't
+ * just look like they cut off like they do, but rather fade. So as the
+ * character fades in, the name should too (Chris in the upper left side,
+ * ego upper right but a bit lower than Chris was. Then xFactor in the
+ * middle of the upper section). Now I also think you should include those
+ * little lightnings throughout the video, make them different and not
+ * repetitive. So Chris fade in and out, ego fade in and out, lightning
+ * throughout, but at that black screen you need to create an actual
+ * animated lighting branch with one bolt that goes all the way down and
+ * right through the middle so right when it does that xFactor appears
+ * whole the bolt is still there and when the lightning is gone, that bold
+ * is still splitting their faces. So make the lightings (small random ones
+ * and big ones+bold) match the xfactor image color and style exactly. And
+ * when the lightning is gone and that's when the xFactor title appears
+ * over him in the middle, and then the character fades to Black with
+ * X Factor where it is and in Dreamworld appearing right under it."
+ *
+ * Uses his official wordmark images (Dec 6): Chris (white letters, cyan
+ * glow) upper-left, Ego (white letters, pink glow) upper-right a bit
+ * lower, xFactor (hot pink cracked) middle of the upper section over the
+ * split face, then "in Dreamworld" under it — the two lockup slices stack
+ * to reproduce the official "xFactor in Dreamworld" lockup. Characters
+ * are bigger and bottom-anchored, with a gradient mask fading their
+ * bottoms to black so they never look cut off. Lightning is hot pink
+ * throughout (small random flickers in distinct shapes/positions, plus
+ * bold big ones), matching the xFactor image's cracked pink style.
  *
  * Beats (seconds, pitch black throughout):
- *   Chris + CHRIS wordmark:  fade in 0.8-1.8, hold (slow push-in), out 3.2-4.2
- *   Ego + EGO wordmark:      fade in 4.2-5.2, hold (push-in), out 6.6-7.6
- *   Lightning:               3 small bolts stagger 7.6-8.4, big bolt draws
- *                            down 8.45-8.7, one giant flash peaks ~8.95
- *   Split (xFactor):         fades in 9.3-10.3 as the flash dies, holds
- *                            with a pulsing seam glow, out 11.2-12.0
- *   Wordmark lockup:         "xFactor" 11.6-12.6, "in" 12.6-13.2,
- *                            "DREAMWORLD" lands 13.2-14.2 (scale .94->1),
- *                            "tap to continue" 14.2-15.0, then holds.
+ *   Chris + CHRIS wordmark:  fade in 0.8-1.8, hold, out 3.4-4.4
+ *   Ego + EGO wordmark:      fade in 4.6-5.6, hold, out 6.8-7.8
+ *   Lightning flickers:      small bolts 2.3, 3.1 (Chris) / 5.9, 6.5
+ *                            (Ego), bold bolt 7.0, then 10.8, 12.0 while
+ *                            the split face holds
+ *   Black screen:            7.8-8.6
+ *   Main strike:             one bold bolt draws down the middle
+ *                            8.6-8.95, pink flash peaks ~9.05
+ *   Split (xFactor):         fades in 9.2-10.2 as the flash dies, the
+ *                            bolt stays as its seam, out 12.6-13.6
+ *   Title lockup:            "xFactor" 11.0-12.0 over the split face,
+ *                            "in Dreamworld" 13.6-14.6 under it as the
+ *                            face fades, "tap to continue" 14.8-15.6,
+ *                            then holds.
  * Tap anywhere fades out (~0.6s) to the title screen; that tap is the user
  * gesture that unlocks audio, so the theme starts when the title appears
- * (same as the old video splash). It never auto-advances: after 15s it
+ * (same as the old video splash). It never auto-advances: after 15.6s it
  * holds on the lockup + a gently pulsing "tap to continue".
  * Test hooks (harness only): window.__splashSeek(seconds) jumps the
  * sequence to any beat and pauses the clock there;
@@ -189,68 +227,92 @@ function SplashScreen({ onDone }) {
   };
   // Character push-in: scale 1.00 -> 1.04 across the hold.
   const pushIn = (t0, t1) => 1 + 0.04 * Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
+  // Bottom fade: the busts run to the bottom edge of their image, so a
+  // gradient mask fades their lower third to black instead of a hard cut.
+  const fadeMask = {
+    WebkitMaskImage: 'linear-gradient(to bottom, #000 58%, transparent 96%)',
+    maskImage: 'linear-gradient(to bottom, #000 58%, transparent 96%)',
+  };
   const charStyle = (op, scale) => ({
     opacity: op, transform: `scale(${scale})`,
     transition: 'opacity 0.1s linear, transform 0.1s linear',
-    height: isPortrait ? undefined : '74vh', width: isPortrait ? '86vw' : undefined,
-    maxHeight: '76vh', maxWidth: '88vw', objectFit: 'contain',
+    height: isPortrait ? undefined : '84vh', width: isPortrait ? '94vw' : undefined,
+    maxHeight: '86vh', maxWidth: '94vw', objectFit: 'contain',
+    ...fadeMask,
   });
   const wmStyle = (op, w) => ({
     opacity: op, transition: 'opacity 0.1s linear',
     width: w, maxWidth: '86vw', height: 'auto',
   });
-  const oChris = SPLASH_FADE(t, 0.8, 1.8, 3.2, 4.2);
-  const oWmChris = SPLASH_FADE(t, 1.1, 1.9, 3.2, 4.2);
-  const oEgo = SPLASH_FADE(t, 4.2, 5.2, 6.6, 7.6);
-  const oWmEgo = SPLASH_FADE(t, 4.5, 5.3, 6.6, 7.6);
-  const oBolt1 = SPLASH_FADE(t, 7.6, 7.68, 7.78, 7.9);
-  const oBolt2 = SPLASH_FADE(t, 7.9, 7.98, 8.08, 8.2);
-  const oBolt3 = SPLASH_FADE(t, 8.2, 8.26, 8.34, 8.45);
-  const boltDraw = Math.min(1, Math.max(0.05, (t - 8.45) / 0.25));
-  const oBoltBig = t < 8.45 ? 0 : SPLASH_FADE(t, 8.45, 8.55, 8.7, 9.0);
-  const oFlash = SPLASH_FADE(t, 8.9, 9.0, 9.1, 9.6) * 0.92;
-  const oSplit = SPLASH_FADE(t, 9.3, 10.3, 11.2, 12.0);
-  const seam = 14 + 8 * Math.sin((t - 10.2) * 3);
-  const oXf = SPLASH_FADE(t, 11.6, 12.6, Infinity, Infinity);
-  const oIn = SPLASH_FADE(t, 12.6, 13.2, Infinity, Infinity);
-  const oDw = SPLASH_FADE(t, 13.2, 14.2, Infinity, Infinity);
-  const dwScale = 0.94 + 0.06 * Math.min(1, Math.max(0, (t - 13.2) / 1.0));
-  const oTapBase = SPLASH_FADE(t, 14.2, 15.0, Infinity, Infinity);
-  const oTap = oTapBase * (t >= 15 ? 0.7 + 0.3 * Math.sin((t - 15) * 2.4) : 1);
+  // Chris beat (wordmark fades in with him, upper-left).
+  const oChris = SPLASH_FADE(t, 0.8, 1.8, 3.4, 4.4);
+  const oWmChris = SPLASH_FADE(t, 1.0, 1.9, 3.4, 4.4);
+  // Ego beat (wordmark fades in with him, upper-right a bit lower).
+  const oEgo = SPLASH_FADE(t, 4.6, 5.6, 6.8, 7.8);
+  const oWmEgo = SPLASH_FADE(t, 4.8, 5.7, 6.8, 7.8);
+  // Lightning flickers throughout: distinct shapes, positions, rotations.
+  const oF1 = SPLASH_FADE(t, 2.3, 2.38, 2.5, 2.62);   // small, Chris beat
+  const oF2 = SPLASH_FADE(t, 3.1, 3.18, 3.3, 3.42);   // small, Chris beat
+  const oF3 = SPLASH_FADE(t, 5.9, 5.98, 6.1, 6.22);   // small, Ego beat
+  const oF4 = SPLASH_FADE(t, 6.5, 6.58, 6.7, 6.82);   // small, Ego beat
+  const oF5 = SPLASH_FADE(t, 7.0, 7.07, 7.18, 7.32);  // BOLD, Ego beat
+  const oF6 = SPLASH_FADE(t, 10.8, 10.88, 11.0, 11.12); // small, face hold
+  const oF7 = SPLASH_FADE(t, 12.0, 12.08, 12.2, 12.32); // small, face hold
+  // Main strike: one bold bolt draws down the middle of the black screen.
+  const boltDraw = Math.min(1, Math.max(0.05, (t - 8.6) / 0.35));
+  const oBoltMain = t < 8.6 ? 0 : SPLASH_FADE(t, 8.6, 8.68, 12.6, 13.6);
+  const oFlash = SPLASH_FADE(t, 9.0, 9.08, 9.15, 9.7) * 0.9;
+  // Split face: fades in as the flash dies, the bolt stays as its seam.
+  const oSplit = SPLASH_FADE(t, 9.2, 10.2, 12.6, 13.6);
+  // Title lockup: xFactor over the split face, then in Dreamworld under it.
+  const oXf = SPLASH_FADE(t, 11.0, 12.0, Infinity, Infinity);
+  const oInDw = SPLASH_FADE(t, 13.6, 14.6, Infinity, Infinity);
+  const oTapBase = SPLASH_FADE(t, 14.8, 15.6, Infinity, Infinity);
+  const oTap = oTapBase * (t >= 15.6 ? 0.7 + 0.3 * Math.sin((t - 15.6) * 2.4) : 1);
   return (
     <div data-testid="splash" onPointerDown={done} className="absolute inset-0 z-50 bg-black cursor-pointer overflow-hidden" style={{ opacity: fading ? 0 : 1, transition: 'opacity 0.6s ease' }}>
-      {/* Characters: centered bust, wordmark below */}
-      <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ pointerEvents: 'none' }}>
-        <img data-layer="chris" src={SPLASH_IMG.chris} alt="" draggable={false} style={charStyle(oChris, pushIn(1.8, 3.2))} />
-        <img data-layer="wm-chris" src={SPLASH_IMG.wmChris} alt="CHRIS" draggable={false} style={{ ...wmStyle(oWmChris, 'min(46vw, 380px)'), marginTop: '2vh' }} />
+      {/* Characters: bigger, moved down (bottom-anchored), bottoms fade */}
+      <div className="absolute inset-x-0 bottom-0 flex justify-center" style={{ pointerEvents: 'none' }}>
+        <img data-layer="chris" src={SPLASH_IMG.chris} alt="" draggable={false} style={charStyle(oChris, pushIn(1.8, 3.4))} />
       </div>
-      <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ pointerEvents: 'none' }}>
-        <img data-layer="ego" src={SPLASH_IMG.ego} alt="" draggable={false} style={charStyle(oEgo, pushIn(5.2, 6.6))} />
-        <img data-layer="wm-ego" src={SPLASH_IMG.wmEgo} alt="EGO" draggable={false} style={{ ...wmStyle(oWmEgo, 'min(38vw, 320px)'), marginTop: '2vh' }} />
+      <div className="absolute inset-x-0 bottom-0 flex justify-center" style={{ pointerEvents: 'none' }}>
+        <img data-layer="ego" src={SPLASH_IMG.ego} alt="" draggable={false} style={charStyle(oEgo, pushIn(5.6, 6.8))} />
       </div>
-      {/* Lightning: small bolts stagger, then the big bolt draws down */}
-      <img data-layer="bolt-small-1" src={SPLASH_IMG.boltSmall} alt="" draggable={false} className="absolute" style={{ opacity: oBolt1, transition: 'opacity 0.08s linear', left: '16%', top: '6%', width: '13vw', maxWidth: 150, transform: 'rotate(-14deg)' }} />
-      <img data-layer="bolt-small-2" src={SPLASH_IMG.boltSmall} alt="" draggable={false} className="absolute" style={{ opacity: oBolt2, transition: 'opacity 0.08s linear', right: '14%', top: '10%', width: '13vw', maxWidth: 150, transform: 'scaleX(-1) rotate(10deg)' }} />
-      <img data-layer="bolt-small-3" src={SPLASH_IMG.boltSmall} alt="" draggable={false} className="absolute" style={{ opacity: oBolt3, transition: 'opacity 0.08s linear', left: '44%', top: '2%', width: '11vw', maxWidth: 130, transform: 'rotate(6deg)' }} />
-      <img data-layer="bolt-big" src={SPLASH_IMG.boltBig} alt="" draggable={false} className="absolute" style={{ opacity: oBoltBig, transition: 'opacity 0.08s linear', left: '50%', top: 0, width: 'min(34vw, 340px)', transform: `translateX(-50%) scaleY(${boltDraw})`, transformOrigin: 'top center' }} />
-      {/* Giant flash: one white pulse */}
-      <div data-layer="flash" className="absolute inset-0" style={{ opacity: oFlash, transition: 'opacity 0.08s linear', background: 'radial-gradient(circle at 50% 40%, rgba(255,255,255,0.95), rgba(255,240,250,0.6) 45%, rgba(255,255,255,0) 75%)' }} />
-      {/* Split face: fades in as the flash dies, seam glow pulses while held */}
-      <div className="absolute inset-0 flex items-center justify-center" style={{ pointerEvents: 'none' }}>
-        <img data-layer="split" src={SPLASH_IMG.split} alt="" draggable={false} style={{ ...charStyle(oSplit, 1), filter: `drop-shadow(0 0 ${seam.toFixed(1)}px rgba(255,46,154,0.6))` }} />
+      {/* Names fade in with their character: Chris upper-left, Ego
+          upper-right a bit lower than Chris's. */}
+      <img data-layer="wm-chris" src={SPLASH_IMG.wmChris} alt="Chris" draggable={false} className="absolute" style={{ ...wmStyle(oWmChris, 'min(30vw, 320px)'), top: '5vh', left: '4vw' }} />
+      <img data-layer="wm-ego" src={SPLASH_IMG.wmEgo} alt="Ego" draggable={false} className="absolute" style={{ ...wmStyle(oWmEgo, 'min(26vw, 280px)'), top: '9.5vh', right: '4vw' }} />
+      {/* Lightning flickers throughout (hot pink, distinct shapes) */}
+      <img data-layer="bolt-f1" src={SPLASH_IMG.boltS1} alt="" draggable={false} className="absolute" style={{ opacity: oF1, transition: 'opacity 0.08s linear', left: '10%', top: '16%', width: '11vw', maxWidth: 130, transform: 'rotate(-12deg)' }} />
+      <img data-layer="bolt-f2" src={SPLASH_IMG.boltS2} alt="" draggable={false} className="absolute" style={{ opacity: oF2, transition: 'opacity 0.08s linear', right: '8%', top: '22%', width: '12vw', maxWidth: 140, transform: 'rotate(10deg)' }} />
+      <img data-layer="bolt-f3" src={SPLASH_IMG.boltS3} alt="" draggable={false} className="absolute" style={{ opacity: oF3, transition: 'opacity 0.08s linear', right: '12%', top: '28%', width: '11vw', maxWidth: 130, transform: 'rotate(-8deg)' }} />
+      <img data-layer="bolt-f4" src={SPLASH_IMG.boltS4} alt="" draggable={false} className="absolute" style={{ opacity: oF4, transition: 'opacity 0.08s linear', left: '6%', top: '32%', width: '12vw', maxWidth: 140, transform: 'rotate(14deg)' }} />
+      <img data-layer="bolt-f5" src={SPLASH_IMG.boltBig2} alt="" draggable={false} className="absolute" style={{ opacity: oF5, transition: 'opacity 0.08s linear', right: '16%', top: '4vh', width: 'min(18vw, 180px)', transform: 'rotate(6deg)' }} />
+      <img data-layer="bolt-f6" src={SPLASH_IMG.boltS2} alt="" draggable={false} className="absolute" style={{ opacity: oF6, transition: 'opacity 0.08s linear', left: '68%', top: '12%', width: '10vw', maxWidth: 120, transform: 'scaleX(-1) rotate(-16deg)' }} />
+      <img data-layer="bolt-f7" src={SPLASH_IMG.boltS4} alt="" draggable={false} className="absolute" style={{ opacity: oF7, transition: 'opacity 0.08s linear', right: '70%', top: '18%', width: '10vw', maxWidth: 120, transform: 'scaleX(-1) rotate(6deg)' }} />
+      {/* Main strike: one bold bolt all the way down the middle */}
+      <img data-layer="bolt-main" src={SPLASH_IMG.boltBig} alt="" draggable={false} className="absolute" style={{ opacity: oBoltMain, transition: 'opacity 0.08s linear', left: '50%', top: 0, height: '100%', width: 'auto', maxWidth: '36vw', objectFit: 'contain', transform: `translateX(-50%) scaleY(${boltDraw})`, transformOrigin: 'top center' }} />
+      {/* Pink flash at the strike (hot pink, matching the xFactor style) */}
+      <div data-layer="flash" className="absolute inset-0" style={{ opacity: oFlash, transition: 'opacity 0.08s linear', background: 'radial-gradient(circle at 50% 40%, rgba(255,240,248,0.95), rgba(255,46,154,0.55) 45%, rgba(255,46,154,0) 75%)' }} />
+      {/* Split face: fades in as the flash dies, bolt stays as its seam */}
+      <div className="absolute inset-x-0 bottom-0 flex justify-center" style={{ pointerEvents: 'none' }}>
+        <img data-layer="split" src={SPLASH_IMG.split} alt="" draggable={false} style={{ ...charStyle(oSplit, 1), filter: 'drop-shadow(0 0 18px rgba(255,46,154,0.5))' }} />
       </div>
-      {/* Wordmark lockup (v3 variant-A layers): xFactor / in / DREAMWORLD / tap */}
-      <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ pointerEvents: 'none' }}>
-        <img data-layer="wm-xfactor" src={SPLASH_IMG.wmXfactor} alt="xFactor" draggable={false} style={{ ...wmStyle(oXf, 'min(58vw, 420px)') }} />
-        <img data-layer="wm-in" src={SPLASH_IMG.wmIn} alt="in" draggable={false} style={{ ...wmStyle(oIn, '72px'), marginTop: '1.2vh' }} />
-        <img data-layer="wm-dreamworld" src={SPLASH_IMG.wmDreamworld} alt="DREAMWORLD" draggable={false} style={{ ...wmStyle(oDw, 'min(84vw, 680px)'), marginTop: '1.2vh', transform: `scale(${dwScale})`, transition: 'opacity 0.1s linear, transform 0.1s linear' }} />
-        <img data-layer="wm-tap" src={SPLASH_IMG.wmTap} alt="tap to continue" draggable={false} style={{ ...wmStyle(oTap, 'min(38vw, 260px)'), marginTop: '4vh' }} />
+      {/* Title lockup (official slices): xFactor middle of the upper
+          section, then "in Dreamworld" right under it as the face fades */}
+      <div className="absolute left-1/2 flex flex-col items-center" style={{ top: '6vh', transform: 'translateX(-50%)', pointerEvents: 'none' }}>
+        <img data-layer="wm-xfactor" src={SPLASH_IMG.wmXf} alt="xFactor" draggable={false} style={{ ...wmStyle(oXf, 'min(52vw, 460px)') }} />
+        <img data-layer="wm-indreamworld" src={SPLASH_IMG.wmInDw} alt="in Dreamworld" draggable={false} style={{ ...wmStyle(oInDw, 'min(52vw, 460px)'), marginTop: '0.6vh' }} />
+      </div>
+      {/* Tap to continue, bottom-centred */}
+      <div className="absolute inset-x-0 flex justify-center" style={{ bottom: '6vh', pointerEvents: 'none' }}>
+        <img data-layer="wm-tap" src={SPLASH_IMG.wmTap} alt="tap to continue" draggable={false} style={{ ...wmStyle(oTap, 'min(38vw, 260px)') }} />
       </div>
     </div>
   );
 }
 
-const BUILD = '0.09'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+const BUILD = '0.10'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
 // hot-swap from the stand-in the moment the rig is ready. One-shot promise:
 // it is cleared once a rig is consumed or disposed, because a rig's
