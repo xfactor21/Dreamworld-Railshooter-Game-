@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { STORY } from './dreamworld.story.js';
 import { TextureFactory } from '../textures.js';
+import { buildGrinningHatPhantom } from '../grinningHatPhantom.js';
 
 // 4 unique grunt designs per world (none repeat across worlds) + 1 boss each.
 // kind = role: shooter / diver (kamikaze) / sniper / tank. face = model turns to face the player.
@@ -114,6 +115,12 @@ export const ENEMY_DEFS = {
         return g;
       } },
       { name: 'CHESHIRE CAT', kind: 'sniper', face: true, build: (P, Q) => {
+        // BUILD 0.07 — Chris's Grinning Hat Phantom GLB (Cheshire Cat + Mad
+        // Hatter) replaces the procedural floating face. Just this one for
+        // now, mixed in with the procedural enemies; GOLDEN CHESHIRE stays
+        // procedural. Falls back to the procedural build if the GLB has not
+        // loaded yet (it preloads at app launch; see App.jsx).
+        try { const phantom = buildGrinningHatPhantom(); if (phantom) return phantom; } catch (e) { /* fall through to the procedural build */ }
         const g = G();
         const MAG = 0xe600b8, PINK = 0xff4fd8;
         // Top hat: big magenta crown + wide brim, glowing cyan band (design 1).

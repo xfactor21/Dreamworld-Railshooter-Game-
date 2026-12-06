@@ -1185,6 +1185,7 @@ export class Omni3DEngine {
       hint:h?{dyaw:h.dyaw,dpitch:h.dpitch,dist:h.dist,on:h.on,name:h.name}:null,
       hitDir:(this.lastHit&&performance.now()/1000-this.lastHit.t<1.4)?{...this._dirTo(this.lastHit.pos),age:performance.now()/1000-this.lastHit.t}:null,
       threats:this._threats(), reticle:this.reticle, abilities:this._abilityView(),
+      neon:!!this.cfg.storyUnderglow,
       bossState:loc&&loc.pathProgress>=this.cfg.bossRules.stallAt&&this.boss.userData.alive?{name:this.cfg.bossName,hp:Math.max(0,this.boss.userData.health),maxHp:this.boss.userData.maxHealth}:null,
       introFade:this.intro&&this.intro.active?Math.max(0,1-this.intro.t/1.5):0,
       outroFade:this.outro?this.outro.fade||0:0
@@ -1253,7 +1254,11 @@ export class Omni3DEngine {
       // Third-person (intro/outro): the cockpit stays hidden and the camera
       // is the chase cam; otherwise the cockpit rides on the camera.
       this.cockpit.visible=!this._thirdPerson;
-      if(!this._thirdPerson){ this.cockpit.position.copy(cam.position); this.cockpit.quaternion.copy(cam.quaternion); this.cockpit.translateZ(this.recoilPos.z); }
+      // BUILD 0.07 — pull the cockpit back + down so the steering wheel,
+      // hands and hood take up less of the frame (Chris's marked-up HUD:
+      // "less visuals of the cart and ego"). A uniform transform of the
+      // cockpit group, so the hand-on-wheel alignment is untouched.
+      if(!this._thirdPerson){ this.cockpit.position.copy(cam.position); this.cockpit.quaternion.copy(cam.quaternion); this.cockpit.translateZ(this.recoilPos.z-0.45); this.cockpit.translateY(-0.10); }
       this.empCharge=Math.min(100,this.empCharge+dt*this.cfg.rules.empRegen);
       const RL=this.cfg.rules; this.comboTimer+=dt; if(this.comboTimer>RL.comboDecay&&this.combo>1){ this.combo--; this.comboTimer=RL.comboDecay/2; }
       if(RL.regen>0) this.health=Math.min(this.maxHealth,this.health+RL.regen*dt);

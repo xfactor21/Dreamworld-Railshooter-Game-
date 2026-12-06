@@ -12,6 +12,7 @@ import { loadDev, saveDev, DEV_SPEEDS, DEV_TAP_COUNT, DEV_TAP_WINDOW_MS } from '
 import { loadDifficulty, saveDifficulty, DIFFICULTIES, DIFFICULTY_IDS } from './engine/difficulty.js';
 import { SandboxScene, loadSandboxDev, saveSandboxDev } from './engine/sandbox.js';
 import { CUSTOM_PARTS, STAGE_NAMES, cartStage, equippedForStage } from './engine/cartCustom.js';
+import { preloadGrinningHatPhantom } from './engine/grinningHatPhantom.js';
 
 // Menu wordmark: Chris's "xFactor in Dreamworld" art, white-keyed to transparent
 // (flood-fill + counters, 1px choke, 0.6 blur) with the grey letter fill lifted
@@ -137,7 +138,7 @@ function SplashScreen({ onDone }) {
   );
 }
 
-const BUILD = '0.06'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+const BUILD = '0.07'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
 // hot-swap from the stand-in the moment the rig is ready. One-shot promise:
 // it is cleared once a rig is consumed or disposed, because a rig's
@@ -148,11 +149,16 @@ function getXFactorRig() {
   return xfactorRigPromise;
 }
 getXFactorRig();
+// Preload Chris's Grinning Hat Phantom GLB at app launch (BUILD 0.07) so the
+// CHESHIRE CAT build can serve the imported model the moment a run starts.
+// If it has not finished by the first spawn, that enemy falls back to the
+// procedural face for that run only.
+preloadGrinningHatPhantom();
 import { DREAMWORLD, NIGHTS, PROLOGUE, ENDING, SPEAKERS } from './engine/presets/dreamworld.js';
 
 const WORLDS = DREAMWORLD.worlds;
 const MODES = ['RAIL_SPLINE', 'FREE_ROAM_FPS', 'SIX_DOF_FLIGHT'];
-const INIT_HUD = { score: 0, combo: 1, health: 100, maxHealth: 100, empCharge: 100, kills: 0, shotsFired: 0, shotsHit: 0, fps: 60, mode: 'RAIL_SPLINE', progressPct: 0, combatAlert: null, damageFlash: false, bossState: null, hitDir: null, threats: [], hint: null, introFade: 1, outroFade: 0 };
+const INIT_HUD = { score: 0, combo: 1, health: 100, maxHealth: 100, empCharge: 100, kills: 0, shotsFired: 0, shotsHit: 0, fps: 60, mode: 'RAIL_SPLINE', progressPct: 0, combatAlert: null, damageFlash: false, bossState: null, hitDir: null, threats: [], hint: null, introFade: 1, outroFade: 0, neon: false };
 const HUB_PROMPT = 'USE JOYSTICK OR TAP ANY MIRROR TO WALK UP & BE SUCKED IN';
 
 // Bigger, ref-driven joystick: the knob moves by direct DOM style (no React
@@ -1055,10 +1061,22 @@ export default function App() {
       {screen === 'gameplay' && (
         <div className="absolute inset-0 z-10 flex flex-col justify-between p-4 pointer-events-none">
           <div className="space-y-2">
+            {/* Header (BUILD 0.07): Chaos Coin display left, level name middle,
+                integrity + pause right. No HUB button in-game. */}
             <div className="flex justify-between items-start gap-2">
-              <div className="px-3.5 py-2 rounded-xl bg-[#090314]/85 border border-[#ff007f]/40 space-y-1">
-                <div className="flex items-center gap-2"><span className="text-[10px] text-gray-400 font-bold uppercase">{cfg.name} • {hud.fps} FPS</span><span className="px-1.5 py-0.5 rounded bg-[#ff007f]/25 text-[#ff007f] text-[10px] font-black">{hud.combo}x</span></div>
-                <p className="text-lg font-mono font-black text-[#00f3ff]">{hud.score.toLocaleString()} PTS</p>
+              <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#090314]/85 border border-amber-400/50">
+                <div className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center font-black text-black text-lg" style={{ background: 'radial-gradient(circle at 35% 30%, #fff7cc, #ffd94d 45%, #b8860b 100%)', boxShadow: '0 0 12px rgba(255,217,77,0.55), inset 0 0 0 2px rgba(120,72,0,0.55)' }}>⬡</div>
+                <div>
+                  <p className="text-2xl leading-none font-mono font-black text-amber-300">{hud.score.toLocaleString()}</p>
+                  <p className="text-[9px] font-black tracking-[0.3em] text-amber-200/70 mt-0.5">CHAOS</p>
+                </div>
+              </div>
+              <div className="text-center pt-1">
+                <p className="text-sm font-black tracking-[0.3em] uppercase text-white/90">{cfg.name}</p>
+                <div className="flex items-center justify-center gap-2 mt-1">
+                  <span className="text-[10px] text-gray-400 font-bold">{hud.fps} FPS</span>
+                  <span className="px-1.5 py-0.5 rounded bg-[#ff007f]/25 text-[#ff007f] text-[10px] font-black">{hud.combo}x</span>
+                </div>
               </div>
               <div className="flex items-center gap-2 pointer-events-auto hud-interactive">
                 <div className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/30 text-right"><p className="text-[9px] text-gray-400 font-bold">INTEGRITY</p><p className="text-xs font-mono font-black">{Math.round((hud.health / (hud.maxHealth || 100)) * 100)}%</p></div>
@@ -1068,7 +1086,6 @@ export default function App() {
                     dev-mode tap target — 5 fast taps toggles dev mode. */}
                 <button onClick={() => { onSettingsIconTap(); openPause(); }} aria-label="Settings" className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
                 <button onClick={openPause} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">⏸ PAUSE</button>
-                <button onClick={() => setScreen('hallway')} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">HUB</button>
               </div>
             </div>
             <div className="w-full bg-white/10 h-1.5 rounded-full overflow-hidden"><div className="h-full g-bar" style={{ width: `${hud.progressPct}%` }} /></div>
@@ -1079,6 +1096,38 @@ export default function App() {
               </div>
             )}
           </div>
+
+          {/* Side bars (BUILD 0.07): EMP-type upgrades with cooldown on the
+              left and right edges, like the marked-up mockup. No portraits.
+              The LANTERN ability is scrapped — the neon underglow is the
+              light source, so the left bar carries a NEON status chip
+              instead. The exhaust boost is design-track; no EXHAUST button
+              yet. */}
+          {(() => {
+            const abs = (hud.abilities || []).filter((a) => a.id !== 'lantern');
+            const leftAbs = abs.filter((a) => a.id === 'shield' || a.id === 'brake');
+            const rightAbs = abs.filter((a) => a.id === 'overdrive');
+            const barBtn = (a) => (
+              <button key={a.id} onClick={() => engineRef.current?.useAbility(a.id)} className={`w-16 py-2.5 rounded-xl border text-[9px] font-black tracking-wider ${a.active ? 'border-[#ffee00] text-black bg-[#ffee00]' : a.ready ? 'border-[#00f3ff] text-[#00f3ff] bg-[#0b0416]/90' : 'border-white/15 text-gray-500 bg-[#0b0416]/80'}`} style={!a.ready && !a.active ? { backgroundImage: `linear-gradient(0deg, rgba(0,243,255,0.25) ${a.pct * 100}%, transparent 0)` } : undefined}>{a.label}</button>
+            );
+            return (<>
+              <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-2 pointer-events-auto hud-interactive">
+                <div className={`flex flex-col items-center gap-1.5 px-1.5 py-2 rounded-xl border ${hud.neon ? 'border-[#ff007f]/60 bg-[#0b0416]/90' : 'border-white/15 bg-[#0b0416]/70'}`}>
+                  <span className={`w-2.5 h-2.5 rounded-full ${hud.neon ? 'bg-[#ff007f] shadow-[0_0_10px_#ff007f]' : 'bg-gray-600'}`} />
+                  <span className={`text-[9px] font-black tracking-[0.2em] ${hud.neon ? 'text-[#ff007f]' : 'text-gray-500'}`} style={{ writingMode: 'vertical-rl' }}>NEON</span>
+                </div>
+                {leftAbs.map(barBtn)}
+              </div>
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-2 pointer-events-auto hud-interactive">
+                <div className={`flex flex-col items-center gap-1.5 px-1.5 py-2 rounded-xl border ${hud.empCharge >= 100 ? 'border-[#00f3ff]/60 bg-[#0b0416]/90' : 'border-white/15 bg-[#0b0416]/70'}`}>
+                  <Zap className={`w-4 h-4 ${hud.empCharge >= 100 ? 'text-[#00f3ff]' : 'text-gray-500'}`} />
+                  <span className={`text-[9px] font-black tracking-[0.2em] ${hud.empCharge >= 100 ? 'text-[#00f3ff]' : 'text-gray-500'}`} style={{ writingMode: 'vertical-rl' }}>X-EMP</span>
+                  <span className="text-[9px] font-mono font-black text-gray-400">{hud.empCharge}%</span>
+                </div>
+                {rightAbs.map(barBtn)}
+              </div>
+            </>);
+          })()}
 
           <div ref={reticleRef} className="absolute left-0 top-0 w-8 h-8 rounded-full border-2 pointer-events-none" style={{ display: 'none', transition: 'transform 60ms linear' }}><div className="absolute left-1/2 top-1/2 w-1.5 h-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full" /></div>
 
@@ -1101,13 +1150,6 @@ export default function App() {
           {hud.combatAlert && <div className="self-center px-5 py-2 rounded-full bg-[#ff0055]/90 border border-white text-xs font-black tracking-widest uppercase animate-pulse flex items-center gap-2"><AlertTriangle className="w-4 h-4" /><span>{hud.combatAlert}</span></div>}
 
           <div className="space-y-2">
-            {hud.abilities && hud.abilities.length > 0 && (
-              <div className="flex gap-2 justify-center pointer-events-auto hud-interactive">
-                {hud.abilities.map((a) => (
-                  <button key={a.id} onClick={() => engineRef.current?.useAbility(a.id)} className={`px-3 py-2 rounded-xl border text-[11px] font-black tracking-wider ${a.active ? 'border-[#ffee00] text-black bg-[#ffee00]' : a.ready ? 'border-[#00f3ff] text-[#00f3ff] bg-[#0b0416]/90' : 'border-white/15 text-gray-500 bg-[#0b0416]/80'}`} style={!a.ready && !a.active ? { backgroundImage: `linear-gradient(90deg, rgba(0,243,255,0.25) ${a.pct * 100}%, transparent 0)` } : undefined}>{a.label}</button>
-                ))}
-              </div>
-            )}
             {hud.mode !== 'RAIL_SPLINE' && (
               <div className="flex items-center justify-center gap-2 pointer-events-auto hud-interactive bg-[#090314]/85 p-2 rounded-2xl border border-[#00f3ff]/30 w-fit mx-auto">
                 <button onPointerDown={() => engineRef.current?.setMoveInput(1, 0)} onPointerUp={() => engineRef.current?.setMoveInput(0, 0)} onPointerLeave={() => engineRef.current?.setMoveInput(0, 0)} className="px-4 py-2 rounded-xl bg-[#180a2e] text-xs font-black text-[#00f3ff]">▲ FWD</button>
@@ -1115,10 +1157,19 @@ export default function App() {
                 <button onPointerDown={() => engineRef.current?.setMoveInput(-1, 0)} onPointerUp={() => engineRef.current?.setMoveInput(0, 0)} onPointerLeave={() => engineRef.current?.setMoveInput(0, 0)} className="px-4 py-2 rounded-xl bg-[#180a2e] text-xs font-black text-gray-300">▼ BACK</button>
               </div>
             )}
-            <div className="bg-[#090314]/90 border border-[#00f3ff]/35 p-3.5 rounded-2xl flex items-center justify-between pointer-events-auto hud-interactive">
-              <div><p className="text-xs font-black text-[#ff007f] uppercase">{cfg.weaponName}</p><p className="text-[10px] text-gray-300">{(settings.controlMode || 'cinematic') === 'manual' ? 'Drag to look • tap to shoot • swipe UP for EMP' : 'Drag to aim & peek • auto-fires on target • tap to shoot'}</p></div>
-              {(settings.controlMode || 'cinematic') === 'manual' && <button onClick={() => engineRef.current?.turnAround()} className="px-3 py-2 rounded-xl bg-[#160829] border border-[#ffee00]/50 text-[#ffee00] font-black text-xs">⟲ REAR</button>}
-              <button onClick={() => engineRef.current?.triggerEMP()} disabled={hud.empCharge < 100} className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 ${hud.empCharge >= 100 ? 'g-emp text-black animate-pulse' : 'bg-white/10 text-gray-400'}`}><Zap className="w-4 h-4" /><span>{hud.empCharge >= 100 ? 'X-EMP READY' : `EMP ${hud.empCharge}%`}</span></button>
+            {/* Bottom row (BUILD 0.07): weapon name centered, circular EMP
+                button bottom-right like the mockup. Abilities live on the
+                side bars now; the LANTERN button is gone. */}
+            <div className="flex items-end justify-between gap-2">
+              <div className="flex-1" />
+              <div className="bg-[#090314]/90 border border-[#00f3ff]/35 px-4 py-2.5 rounded-2xl pointer-events-auto hud-interactive text-center">
+                <p className="text-xs font-black text-[#ff007f] uppercase">{cfg.weaponName}</p>
+                <p className="text-[10px] text-gray-300">{(settings.controlMode || 'cinematic') === 'manual' ? 'Drag to look • tap to shoot • swipe UP for EMP' : 'Drag to aim & peek • auto-fires on target • tap to shoot'}</p>
+              </div>
+              <div className="flex-1 flex justify-end items-end gap-2 pointer-events-auto hud-interactive">
+                {(settings.controlMode || 'cinematic') === 'manual' && <button onClick={() => engineRef.current?.turnAround()} className="px-3 py-2 rounded-xl bg-[#160829] border border-[#ffee00]/50 text-[#ffee00] font-black text-xs">⟲ REAR</button>}
+                <button onClick={() => engineRef.current?.triggerEMP()} disabled={hud.empCharge < 100} aria-label="X-EMP" className={`w-14 h-14 shrink-0 rounded-full border-2 font-black flex flex-col items-center justify-center ${hud.empCharge >= 100 ? 'border-[#00f3ff] text-[#00f3ff] bg-[#0b0416]/90 animate-pulse' : 'border-white/15 text-gray-500 bg-[#0b0416]/80'}`}><Zap className="w-5 h-5" /><span className="text-[8px] tracking-widest">{hud.empCharge >= 100 ? 'EMP' : `${hud.empCharge}%`}</span></button>
+              </div>
             </div>
           </div>
         </div>
