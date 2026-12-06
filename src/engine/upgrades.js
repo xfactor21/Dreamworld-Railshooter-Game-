@@ -33,6 +33,13 @@ registerUpgrade('weapon-pierce', { name: 'Piercing Rounds', desc: 'Shots pass th
 registerUpgrade('weapon-homing', { name: 'Seeker Rounds', desc: 'Shots curve toward enemies.', kind: 'weapon', apply: (c) => weapon(c, { homing: Math.max(c.weapon.homing, 2.5) }) });
 // base cart (always present once built)
 registerUpgrade('cart-base', { name: 'Rail Cart', desc: 'A cart that can ride the rail.', kind: 'cart', cart: ['frame', 'wheels'] });
+// BUILD 0.06 — story Neon Underglow: lit in the Neon Void when Night 2's
+// hub cart is fitted. Main-progression reward, NOT the dev-mode Nightmare
+// Town part (that one stays separate, in the CART WORKS builder). apply()
+// sets a flag on the resolved config; cart.js / engine.js read it. It is a
+// registered upgrade so it rides into Mirror runs like the others
+// (toggleable), and so the garage panel can name it.
+registerUpgrade('neon-underglow', { name: 'Neon Underglow', desc: 'Neon lights under the cart, lit in the Neon Void. Top speed +8% on the rail.', kind: 'cart', apply: (c) => { c.storyUnderglow = true; } });
 
 // Signs: each day Chris notices a sign (rule of three, and X's) and Ego gets stronger; finding all 3 X-signs in a night's quest gives a bonus.
 for (let i = 1; i <= 4; i++) {

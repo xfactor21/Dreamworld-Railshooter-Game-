@@ -322,17 +322,22 @@ export function buildCartParts(parts = [], P = 0xff007f, Q = 0x00f3ff, opts = {}
   }
   // ---- Pass 3 detail: rivets along the body sides + a soft pink ground
   // glow under the kart so it reads as lit even before the underglow.
-  // Neon Underglow (sandbox) makes the glow pool bigger and brighter.
+  // Neon Underglow (sandbox part, or the BUILD 0.06 story reward lit in
+  // the Neon Void) makes the glow pool bigger and brighter, and adds a real
+  // pink point light under the cart so the track ahead is lit, not just
+  // the disc. The two sources never double up — one glow, either way.
   for (const sx of [-1, 1]) {
     for (const rz of [-1.9, -1.1, -0.3, 0.4]) {
       const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), steel);
       rivet.position.set(sx * 0.92, -0.95, rz); g.add(rivet);
     }
   }
-  const glowMat = new THREE.MeshBasicMaterial({ color: NEON, transparent: true, opacity: hasSb('underglow') ? 0.22 : 0.1, blending: THREE.AdditiveBlending, depthWrite: false });
-  const glowDisc = new THREE.Mesh(new THREE.CircleGeometry(hasSb('underglow') ? 2.6 : 1.5, 28), glowMat);
+  const glow = hasSb('underglow') || !!opts.storyUnderglow;
+  const glowMat = new THREE.MeshBasicMaterial({ color: NEON, transparent: true, opacity: glow ? 0.22 : 0.1, blending: THREE.AdditiveBlending, depthWrite: false });
+  const glowDisc = new THREE.Mesh(new THREE.CircleGeometry(glow ? 2.6 : 1.5, 28), glowMat);
   glowDisc.rotation.x = -Math.PI / 2; glowDisc.position.set(0, -1.42, -0.6); g.add(glowDisc);
   fx.underglowDisc = glowMat;
+  if (glow) { const gl = new THREE.PointLight(NEON, 4, 8, 1.5); gl.position.set(0, -1.3, -0.6); g.add(gl); fx.underglowLight = gl; }
   g.userData.fx = fx;
   return g;
 }

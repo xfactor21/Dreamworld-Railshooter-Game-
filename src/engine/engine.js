@@ -146,7 +146,10 @@ export class Omni3DEngine {
     // key only): Turbo/Underglow/Spoiler raise the rail top speed, Exhaust
     // Tips quicken the speed ramp, Racing Tires/Chrome Rims sharpen the
     // banking into turns. No parts equipped = the plain cart (mult 1).
-    this.locomotion.baseRailSpeed=this.cfg.baseSpeed*railSpeedMult(this.cfg.sandboxParts);
+    // BUILD 0.06 — the story Neon Underglow (cfg.storyUnderglow, lit in
+    // the Neon Void) grants the same +8% as the sandbox part, applied once
+    // (see railSpeedMult) so the two never stack.
+    this.locomotion.baseRailSpeed=this.cfg.baseSpeed*railSpeedMult(this.cfg.sandboxParts,!!this.cfg.storyUnderglow);
     this.locomotion.rampRate=railRampRate(this.cfg.sandboxParts);
     const bk=railBank(this.cfg.sandboxParts); this.locomotion.bankRate=bk.rate; this.locomotion.bankMax=bk.max;
     this.cockpit=new THREE.Group();
@@ -174,7 +177,7 @@ export class Omni3DEngine {
   // above the locomotion point (rail tube top) — see _updateCinematic.
   _buildThirdPersonRig(){
     const rig=new THREE.Group();
-    rig.add(buildCartParts(this.cfg.cartParts||[],this.cfg.primaryColor,this.cfg.secondaryColor,{baseCart:true,sandboxParts:this.cfg.sandboxParts||[]}));
+    rig.add(buildCartParts(this.cfg.cartParts||[],this.cfg.primaryColor,this.cfg.secondaryColor,{baseCart:true,sandboxParts:this.cfg.sandboxParts||[],storyUnderglow:!!this.cfg.storyUnderglow}));
     rig.add(this._buildChibiEgo());
     const lamp=new THREE.PointLight(0xff007f,5,14,1); lamp.position.set(0,1,1); rig.add(lamp);
     rig.visible=false; this.scene.add(rig); this.tpRig=rig;
@@ -1083,7 +1086,7 @@ export class Omni3DEngine {
     if(R.scoring){ const o=R.scoring({kind:u.kind,boss:u.isBoss,base,combo:this.combo,difficulty:this.cfg.difficulty,value:v},this); if(typeof o==='number') v=o; }
     return v;
   }
-  _buildCart(){ const parts=this.cfg.cartParts; if(parts&&parts.length) this.cockpit.add(buildCartParts(parts,this.cfg.primaryColor,this.cfg.secondaryColor,{sandboxParts:this.cfg.sandboxParts||[]})); this._collectCartGlow(); }
+  _buildCart(){ const parts=this.cfg.cartParts; if(parts&&parts.length) this.cockpit.add(buildCartParts(parts,this.cfg.primaryColor,this.cfg.secondaryColor,{sandboxParts:this.cfg.sandboxParts||[],storyUnderglow:!!this.cfg.storyUnderglow})); this._collectCartGlow(); }
   /** Collect the cart's ability-glow materials (tagged in cart.js) from the
    * cockpit cart + the third-person rig, so ability state can brighten
    * them: brake-glow rings flare while braking, exhaust tips brighten in

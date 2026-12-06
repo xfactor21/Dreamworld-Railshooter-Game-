@@ -137,7 +137,7 @@ function SplashScreen({ onDone }) {
   );
 }
 
-const BUILD = '0.05'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+const BUILD = '0.06'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
 // hot-swap from the stand-in the moment the rig is ready. One-shot promise:
 // it is cleared once a rig is consumed or disposed, because a rig's
@@ -791,12 +791,12 @@ export default function App() {
     }
     if (screen === 'quest') {
       setQuestFade(0);
-      const N = NIGHTS[night], parts = applyUpgrades(resolveConfig({}), ownedRef.current).cartParts;
+      const N = NIGHTS[night], qc = applyUpgrades(resolveConfig({}), ownedRef.current), parts = qc.cartParts;
       // BUILD 0.05 — the hub cart carries the builder-equipped Nightmare
       // Town parts (dev key only, and only while dev mode is on; with dev
       // off the cart is the plain story cart). Filtered to the current
       // stage so a stale stored equip can never ride early.
-      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, sandboxParts: devRef.current.enabled ? equippedForStage(loadSandboxDev().equipped || [], parts) : [], settings: settingsRef.current, devSandbox: devRef.current.enabled }, { onState: setQstate, onDialogue: showLine, onSandbox: () => enterSandbox('quest'), onComplete: () => {
+      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, sandboxParts: devRef.current.enabled ? equippedForStage(loadSandboxDev().equipped || [], parts) : [], storyUnderglow: !!qc.storyUnderglow, settings: settingsRef.current, devSandbox: devRef.current.enabled }, { onState: setQstate, onDialogue: showLine, onSandbox: () => enterSandbox('quest'), onComplete: () => {
         // S1: grant the quest's required unlocks here, not only per-objective. A normal completion
         // already got them (Set dedupe = no-op); a SKIP gets them too, so the cart is never invisible.
         const missing = N.quest.objectives.filter((o) => !o.optional && o.unlocks && !ownedRef.current.includes(o.unlocks)).map((o) => o.unlocks);
@@ -1271,6 +1271,7 @@ export default function App() {
             <div className="w-full p-5 rounded-2xl bg-[#110622] border border-[#00f3ff]/30 space-y-2">
               <p className="text-[11px] text-gray-400 uppercase font-bold">Signs noticed</p><p className="text-sm"><b className="text-[#00f3ff]">{owned.filter((id) => /^sign-\d$/.test(id)).length}</b> of 4{owned.some((id) => id.startsWith('sign-bonus')) ? ' • the Third X found' : ''} • Ego feels stronger</p>
               <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Cart parts</p><p className="text-sm">{c.cartParts.join(' • ') || 'none yet'}</p>
+              {c.storyUnderglow && (<><p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Neon lights</p><p className="text-sm"><b className="text-[#ff007f]">Neon Underglow</b> — lit in the Neon Void • top speed +8%</p></>)}
               {dev.enabled && (() => { const kit = equippedForStage(loadSandboxDev().equipped || [], c.cartParts); return (<><p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Nightmare Town kit</p><p className="text-sm">{kit.length ? CUSTOM_PARTS.filter((p) => kit.includes(p.id)).map((p) => p.name).join(' • ') : 'none equipped — fit parts in CART WORKS (dev mode, quest hub)'}</p></>); })()}
               <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Abilities</p>
               {c.abilities.length ? c.abilities.map((id) => <p key={id} className="text-sm"><b className="text-[#00f3ff]">{ABILITIES[id].label}</b> — {ABILITIES[id].desc}</p>) : <p className="text-sm text-gray-400">none yet</p>}

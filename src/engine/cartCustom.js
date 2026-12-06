@@ -87,11 +87,15 @@ export function equippedForStage(equipped = [], cartParts = []) {
   return equipped.filter((id) => ok.has(id));
 }
 
-/** Rail top-speed multiplier from the equipped parts (full kit 1.4742). */
-export function railSpeedMult(equipped = []) {
+/** Rail top-speed multiplier from the equipped parts (full kit 1.4742).
+ * BUILD 0.06 — the story Neon Underglow (lit in the Neon Void, Night 2)
+ * grants the same +8% as the dev-mode part, but the two NEVER stack: the
+ * x1.08 applies once whether the glow comes from the story reward, the
+ * equipped sandbox part, or both. */
+export function railSpeedMult(equipped = [], storyUnderglow = false) {
   let m = 1;
   if (equipped.includes('turbo')) m *= 1.30;
-  if (equipped.includes('underglow')) m *= 1.08;
+  if (equipped.includes('underglow') || storyUnderglow) m *= 1.08;
   if (equipped.includes('spoiler')) m *= 1.05;
   return m;
 }

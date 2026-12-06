@@ -113,7 +113,7 @@ export const ENDING = {
 const quest1 = {
   name: 'The Burrow Floor', area: { style: 'burrow', radius: 26 }, primaryHex: '#ff007f', secondaryHex: '#00f3ff', fogColor: 0x070210, seed: 11,
   objectives: [
-    { id: 'wheels', type: 'collect', count: 2, label: 'Find 2 cart wheels', item: { shape: 'wheel' }, unlocks: 'cart-base' },
+    { id: 'wheels', type: 'collect', count: 4, label: 'Find 4 cart wheels', item: { shape: 'wheel' }, unlocks: 'cart-base' },
     { id: 'doorknob', type: 'talk', label: 'Talk to the Doorknob', requires: ['wheels'], npc: { name: 'The Doorknob' }, at: [[-14, -8]] },
     { id: 'lantern', type: 'collect', label: 'Find the lantern', requires: ['doorknob'], item: { shape: 'lamp' }, unlocks: 'ability-lantern' },
     { id: 'cart', type: 'activate', label: 'Assemble the cart', requires: ['wheels', 'lantern'], at: [[11.5, 0]] },
@@ -123,7 +123,13 @@ const quest1 = {
     ...signLines(1),
     { id: 'n1-start', hold: 3.5, when: { type: 'start' }, priority: 2, speaker: 'ego', text: 'Wheels first. Anything round. Anything that rolls.' },
     { id: 'n1-wheel-1', hold: 4.6, when: { type: 'pickup', item: 'wheels', count: 1 }, speaker: 'ego', text: 'One wheel. This is going to be a very sad tricycle.' },
-    { id: 'n1-wheel-2', hold: 4.9, when: { type: 'objective', id: 'wheels' }, priority: 2, speaker: 'ego', text: 'Two. It rolls. That is more than I expected from this place.' },
+    // BUILD 0.06 — the tavern quest is now 4 wheels, not 2. The recorded
+    // "Two." line (n1-wheel-2) now fires on the 2nd pickup instead of on
+    // objective completion, so Chris's voice stays in sync with the count.
+    // n1-wheel-3/4 are NEW lines (text-only until he records them).
+    { id: 'n1-wheel-2', hold: 4.9, when: { type: 'pickup', item: 'wheels', count: 2 }, priority: 2, speaker: 'ego', text: 'Two. It rolls. That is more than I expected from this place.' },
+    { id: 'n1-wheel-3', hold: 4.6, when: { type: 'pickup', item: 'wheels', count: 3 }, speaker: 'ego', text: 'Three. One more and this is a cart.' },
+    { id: 'n1-wheel-4', hold: 4.9, when: { type: 'objective', id: 'wheels' }, priority: 2, speaker: 'ego', text: 'Four. Every wheel. Now build the thing.' },
     { id: 'n1-door-locked', hold: 3.6, when: { type: 'locked', id: 'doorknob' }, repeat: true, cooldown: 10, cycle: true, speaker: 'ego', text: ['The doorknob is staring at me. Wheels first.', "I'm not talking to a doorknob with empty hands."] },
     { id: 'n1-door-talk', when: { type: 'talk', npc: 'doorknob' }, priority: 2, queue: true, beats: [B('doorknob', 'Turn me and I will tell you a secret.', 3.4), B('ego', "I'm not turning you.", 2), B('doorknob', 'Then for free: the lantern hangs where the dream thins. Past the mushrooms. Do not trust the cards.', 7.3)] },
     // Queued behind n1-door-talk (same talk trigger): once he has told Ego
@@ -148,7 +154,10 @@ const quest2 = {
     { id: 'doorknob', type: 'talk', optional: true, label: 'Talk to the Doorknob', npc: { name: 'The Doorknob' }, at: [[14, 10]] },
     { id: 'beacon', type: 'reach', label: 'Reach the beacon', requires: ['coils'], at: [[0, -16]] },
     { id: 'lever', type: 'collect', label: 'Find the brake lever', requires: ['beacon'], item: { shape: 'lever' }, unlocks: 'ability-brake' },
-    { id: 'cart', type: 'activate', label: 'Fit the new parts', requires: ['lever'], at: [[11.5, 0]] },
+    // BUILD 0.06 — fitting the new parts in the Neon Void also lights the
+    // kart's neon underglow (story reward, main progression — not the
+    // dev-mode Nightmare Town part). Granted here and on questComplete.
+    { id: 'cart', type: 'activate', label: 'Fit the new parts', requires: ['lever'], at: [[11.5, 0]], unlocks: 'neon-underglow' },
     signObj(2),
   ],
   story: { speakers: SPEAKERS, minGap: 3, lines: [
