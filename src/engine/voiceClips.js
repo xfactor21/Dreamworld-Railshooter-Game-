@@ -62,9 +62,12 @@ import prologueCart from '../assets/voice/prologue-cart.mp3.b64?raw';
 // raw, ~2.72 MB base64).
 // UPDATE Dec 4: Night 1 Ego dialogue (lines 17-36: n1-sign-1/2, n1-start,
 // n1-wheel-1/2, n1-door-locked--v1/v2, n1-door-talk-2, n1-door-done,
-// n1-lantern, n1-idle-* and the n2/n3/n4 sign clips) is now CHRIS's own
+// n1-door-locked--v1/v2, n1-door-talk-2, n1-door-done,
+// n1-idle-* and the n2/n3/n4 sign clips) is now CHRIS's own
 // voice from the Dec 4 recording (same clip ids, new .b64 files). Only
 // n1-done-1 (line 37, not recorded Dec 4) still uses Cranky Sandpaper TTS.
+// BUILD 0.12 — n1-lantern + n1-idle-lantern--v1/v2 are REMOVED with the
+// lantern (their .b64 audio files stay on disk, unreferenced).
 import dn1sign1 from '../assets/voice/dialogue/n1-sign-1.mp3.b64?raw';
 import dn1sign2 from '../assets/voice/dialogue/n1-sign-2.mp3.b64?raw';
 import dn1sign3v1 from '../assets/voice/dialogue/n1-sign-3--v1.mp3.b64?raw';
@@ -79,14 +82,11 @@ import dn1doortalk2 from '../assets/voice/dialogue/n1-door-talk-2.mp3.b64?raw';
 import dn1doortalk3 from '../assets/voice/dialogue/n1-door-talk-3.mp3.b64?raw';
 import dn1doornext from '../assets/voice/dialogue/n1-door-next.mp3.b64?raw';
 import dn1doordone from '../assets/voice/dialogue/n1-door-done.mp3.b64?raw';
-import dn1lantern from '../assets/voice/dialogue/n1-lantern.mp3.b64?raw';
 import dn1idlewheelsv1 from '../assets/voice/dialogue/n1-idle-wheels--v1.mp3.b64?raw';
 import dn1idlewheelsv2 from '../assets/voice/dialogue/n1-idle-wheels--v2.mp3.b64?raw';
 import dn1idlewheelsv3 from '../assets/voice/dialogue/n1-idle-wheels--v3.mp3.b64?raw';
 import dn1idledoorknobv1 from '../assets/voice/dialogue/n1-idle-doorknob--v1.mp3.b64?raw';
 import dn1idledoorknobv2 from '../assets/voice/dialogue/n1-idle-doorknob--v2.mp3.b64?raw';
-import dn1idlelanternv1 from '../assets/voice/dialogue/n1-idle-lantern--v1.mp3.b64?raw';
-import dn1idlelanternv2 from '../assets/voice/dialogue/n1-idle-lantern--v2.mp3.b64?raw';
 import dn1idlecartv1 from '../assets/voice/dialogue/n1-idle-cart--v1.mp3.b64?raw';
 import dn1idlecartv2 from '../assets/voice/dialogue/n1-idle-cart--v2.mp3.b64?raw';
 import dn1idlecartv3 from '../assets/voice/dialogue/n1-idle-cart--v3.mp3.b64?raw';
@@ -182,14 +182,11 @@ export const VOICE_CLIPS = {
   'n1-door-talk-3': toUrl(dn1doortalk3),
   'n1-door-next': toUrl(dn1doornext),
   'n1-door-done': toUrl(dn1doordone),
-  'n1-lantern': toUrl(dn1lantern),
   'n1-idle-wheels--v1': toUrl(dn1idlewheelsv1),
   'n1-idle-wheels--v2': toUrl(dn1idlewheelsv2),
   'n1-idle-wheels--v3': toUrl(dn1idlewheelsv3),
   'n1-idle-doorknob--v1': toUrl(dn1idledoorknobv1),
   'n1-idle-doorknob--v2': toUrl(dn1idledoorknobv2),
-  'n1-idle-lantern--v1': toUrl(dn1idlelanternv1),
-  'n1-idle-lantern--v2': toUrl(dn1idlelanternv2),
   'n1-idle-cart--v1': toUrl(dn1idlecartv1),
   'n1-idle-cart--v2': toUrl(dn1idlecartv2),
   'n1-idle-cart--v3': toUrl(dn1idlecartv3),

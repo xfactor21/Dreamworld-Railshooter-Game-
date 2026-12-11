@@ -13,6 +13,7 @@ import splashWmEgoB64 from './assets/splash-wm-ego.png.b64?raw';
 import splashWmXfB64 from './assets/splash-wm-xf.png.b64?raw';
 import splashWmInDwB64 from './assets/splash-wm-indw.png.b64?raw';
 import splashWmTapB64 from './assets/splash-wm-tap.png.b64?raw';
+import splashWmBylineB64 from './assets/splash-wm-byline.png.b64?raw';
 import splashBoltBigB64 from './assets/splash-bolt-big.png.b64?raw';
 import splashBoltBig2B64 from './assets/splash-bolt-big2.png.b64?raw';
 import splashBoltS1B64 from './assets/splash-bolt-s1.png.b64?raw';
@@ -89,6 +90,7 @@ const SPLASH_IMG = {
   wmXf: 'data:image/png;base64,' + splashWmXfB64,
   wmInDw: 'data:image/png;base64,' + splashWmInDwB64,
   wmTap: 'data:image/png;base64,' + splashWmTapB64,
+  byline: 'data:image/png;base64,' + splashWmBylineB64,
   boltBig: 'data:image/png;base64,' + splashBoltBigB64,
   boltBig2: 'data:image/png;base64,' + splashBoltBig2B64,
   boltS1: 'data:image/png;base64,' + splashBoltS1B64,
@@ -173,8 +175,10 @@ function MenuParallaxBg({ leaving }) {
  *                            11.0-11.7
  *   Title lockup:            "xFactor" 9.2-9.9 directly above the head,
  *                            "in Dreamworld" 11.7-12.4 under it as the
- *                            face fades, "tap to continue" 12.7-13.4,
- *                            then holds. Lockup centred in the middle.
+ *                            face fades, "by Planet X" 12.7-13.4 under
+ *                            that (about a second after "in Dreamworld"),
+ *                            "tap to continue" 12.7-13.4, then holds.
+ *                            Lockup centred in the middle.
  * Tap anywhere fades out (~0.6s) to the title screen; that tap is the user
  * gesture that unlocks audio, so the theme starts when the title appears
  * (same as the old video splash). It never auto-advances: after 13.4s it
@@ -282,6 +286,9 @@ function SplashScreen({ onDone }) {
   // under it as the face fades; the complete lockup sits in the middle.
   const oXf = SPLASH_FADE(t, 9.2, 9.9, Infinity, Infinity);
   const oInDw = SPLASH_FADE(t, 11.7, 12.4, Infinity, Infinity);
+  // Byline (BUILD 0.12, Chris Dec 10): "by Planet X" fades in about a
+  // second after "in Dreamworld" appears, right under it in the lockup.
+  const oByline = SPLASH_FADE(t, 12.7, 13.4, Infinity, Infinity);
   const oTapBase = SPLASH_FADE(t, 12.7, 13.4, Infinity, Infinity);
   const oTap = oTapBase * (t >= 13.4 ? 0.7 + 0.3 * Math.sin((t - 13.4) * 2.4) : 1);
   return (
@@ -330,6 +337,7 @@ function SplashScreen({ onDone }) {
       <div className="absolute left-1/2 flex flex-col items-center" style={{ top: '38vh', transform: 'translateX(-50%)', pointerEvents: 'none' }}>
         <img data-layer="wm-xfactor" src={SPLASH_IMG.wmXf} alt="xFactor" draggable={false} style={{ ...wmStyle(oXf, 'min(52vw, 460px)') }} />
         <img data-layer="wm-indreamworld" src={SPLASH_IMG.wmInDw} alt="in Dreamworld" draggable={false} style={{ ...wmStyle(oInDw, 'min(52vw, 460px)'), marginTop: '0.6vh' }} />
+        <img data-layer="wm-byline" src={SPLASH_IMG.byline} alt="by Planet X" draggable={false} style={{ ...wmStyle(oByline, 'min(30vw, 260px)'), marginTop: '0.8vh' }} />
       </div>
       {/* Tap to continue, bottom-centred */}
       <div className="absolute inset-x-0 flex justify-center" style={{ bottom: '6vh', pointerEvents: 'none' }}>
@@ -339,7 +347,7 @@ function SplashScreen({ onDone }) {
   );
 }
 
-const BUILD = '0.11'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
+const BUILD = '0.12'; // product build number: must match file names, the Notion Status Snapshot and Products > Version
 // Preload the xFactor GLB character at app launch so the quest hub can
 // hot-swap from the stand-in the moment the rig is ready. One-shot promise:
 // it is cleared once a rig is consumed or disposed, because a rig's
@@ -359,7 +367,7 @@ import { DREAMWORLD, NIGHTS, PROLOGUE, ENDING, SPEAKERS } from './engine/presets
 
 const WORLDS = DREAMWORLD.worlds;
 const MODES = ['RAIL_SPLINE', 'FREE_ROAM_FPS', 'SIX_DOF_FLIGHT'];
-const INIT_HUD = { score: 0, combo: 1, health: 100, maxHealth: 100, empCharge: 100, kills: 0, shotsFired: 0, shotsHit: 0, fps: 60, mode: 'RAIL_SPLINE', progressPct: 0, combatAlert: null, damageFlash: false, bossState: null, hitDir: null, threats: [], hint: null, introFade: 1, outroFade: 0, neon: false };
+const INIT_HUD = { coins: 0, combo: 1, health: 100, maxHealth: 100, empCharge: 100, kills: 0, shotsFired: 0, shotsHit: 0, fps: 60, mode: 'RAIL_SPLINE', progressPct: 0, combatAlert: null, damageFlash: false, bossState: null, hitDir: null, threats: [], hint: null, introFade: 1, outroFade: 0, neon: false };
 const HUB_PROMPT = 'USE JOYSTICK OR TAP ANY MIRROR TO WALK UP & BE SUCKED IN';
 
 // Bigger, ref-driven joystick: the knob moves by direct DOM style (no React
@@ -625,7 +633,7 @@ export default function App() {
   // pendingOffer?, completed?, bossesBeaten:[worldIds], mirrorsUnlocked:[mirrorIds], furthestNight }
   // night = the next night to play. Mirror N is unlocked iff boss N is beaten.
   const SAVE_KEY = 'dreamworld-save-v1', SAVE_KEY_OLD = 'xf-dreamworld-save';
-  const toV1 = (s) => s ? { version: 1, night: s.night ?? 0, owned: s.owned || [], pendingOffer: s.pendingOffer, completed: !!s.completed, bossesBeaten: s.bossesBeaten || [], mirrorsUnlocked: s.mirrorsUnlocked || s.bossesBeaten || [], furthestNight: s.furthestNight ?? s.night ?? 0, mirrorOff: s.mirrorOff || [], mirrorAllOff: !!s.mirrorAllOff, hundred: !!s.hundred } : null;
+  const toV1 = (s) => s ? { version: 1, night: s.night ?? 0, owned: s.owned || [], pendingOffer: s.pendingOffer, completed: !!s.completed, bossesBeaten: s.bossesBeaten || [], mirrorsUnlocked: s.mirrorsUnlocked || s.bossesBeaten || [], furthestNight: s.furthestNight ?? s.night ?? 0, mirrorOff: s.mirrorOff || [], mirrorAllOff: !!s.mirrorAllOff, hundred: !!s.hundred, coins: s.coins ?? 0, underglowOn: s.underglowOn ?? (s.owned || []).includes('neon-underglow') } : null;
   const loadSave = () => {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -640,7 +648,7 @@ export default function App() {
   const mirrorUnlocked = (sv, id) => !!(sv && sv.hundred) || ((sv && (sv.mirrorsUnlocked || sv.bossesBeaten)) || []).includes(id);
   const persist = (n, o, extra = {}, base) => {
     const prev = base || saveRef.current || {};
-    const s = { version: 1, night: n, owned: o, bossesBeaten: prev.bossesBeaten || [], mirrorsUnlocked: prev.mirrorsUnlocked || prev.bossesBeaten || [], furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, n), mirrorOff: prev.mirrorOff || [], mirrorAllOff: !!prev.mirrorAllOff, hundred: !!prev.hundred, ...extra };
+    const s = { version: 1, night: n, owned: o, bossesBeaten: prev.bossesBeaten || [], mirrorsUnlocked: prev.mirrorsUnlocked || prev.bossesBeaten || [], furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, n), mirrorOff: prev.mirrorOff || [], mirrorAllOff: !!prev.mirrorAllOff, hundred: !!prev.hundred, coins: prev.coins ?? 0, underglowOn: prev.underglowOn ?? false, ...extra };
     setSave(s); try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
     return s;
   };
@@ -648,7 +656,7 @@ export default function App() {
   const recordBossWin = (bossId, base) => {
     const prev = base || saveRef.current || { night: 0, owned: ownedRef.current || [] };
     const bossesBeaten = [...new Set([...(prev.bossesBeaten || []), bossId])];
-    const s = { version: 1, night: prev.night ?? 0, owned: prev.owned || [], pendingOffer: prev.pendingOffer, completed: !!prev.completed, bossesBeaten, mirrorsUnlocked: bossesBeaten, furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, prev.night ?? 0), mirrorOff: prev.mirrorOff || [], mirrorAllOff: !!prev.mirrorAllOff, hundred: !!prev.hundred };
+    const s = { version: 1, night: prev.night ?? 0, owned: prev.owned || [], pendingOffer: prev.pendingOffer, completed: !!prev.completed, bossesBeaten, mirrorsUnlocked: bossesBeaten, furthestNight: Math.max(prev.furthestNight ?? prev.night ?? 0, prev.night ?? 0), mirrorOff: prev.mirrorOff || [], mirrorAllOff: !!prev.mirrorAllOff, hundred: !!prev.hundred, coins: prev.coins ?? 0, underglowOn: prev.underglowOn ?? false };
     setSave(s); try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
     return s;
   };
@@ -662,7 +670,7 @@ export default function App() {
     const o = [...new Set([...(prev.owned || []), ...(ownedRef.current || [])])];
     persist(prev.night ?? 0, o, { mirrorOff: off, mirrorAllOff: allOff });
   };
-  // 100% MODE (Settings button, for promo videos): unlocks everything so
+  // 100% MODE (Dev panel, for promo videos): unlocks everything so
   // Chris never has to replay to reach a level, weapon or upgrade. ON grants
   // all 4 mirrors (all levels + their weapon tiers), every registered
   // upgrade (abilities, stats, weapon mods, signs, cart) with the mirror
@@ -674,7 +682,27 @@ export default function App() {
     if (!on) { persist(prev.night ?? 0, prev.owned || ownedRef.current || [], { hundred: false }); return; }
     const allIds = Object.keys(UPGRADES);
     setOwnedBoth(allIds);
-    persist(prev.night ?? 0, allIds, { bossesBeaten: [1, 2, 3, 4], mirrorsUnlocked: [1, 2, 3, 4], mirrorOff: [], mirrorAllOff: false, hundred: true });
+    persist(prev.night ?? 0, allIds, { bossesBeaten: [1, 2, 3, 4], mirrorsUnlocked: [1, 2, 3, 4], mirrorOff: [], mirrorAllOff: false, hundred: true, coins: 1010, underglowOn: true });
+  };
+  // BUILD 0.12 — Chaos Coin shop (garage): buy a catalog upgrade with the
+  // banked coins. Deducts the price, adds the id to owned, persists.
+  // Underglow defaults OFF on purchase — the player switches it on.
+  const buyUpgrade = (id, price) => {
+    const prev = saveRef.current || {};
+    const coins = prev.coins ?? 0;
+    if (coins < price || (ownedRef.current || []).includes(id)) return false;
+    const o = [...(ownedRef.current || []), id];
+    setOwnedBoth(o);
+    persist(prev.night ?? 0, o, { coins: coins - price, underglowOn: id === 'neon-underglow' ? false : (prev.underglowOn ?? false) });
+    return true;
+  };
+  // BUILD 0.12 — toggle the Neon Underglow on/off (garage + HUD NEON chip).
+  // Persists the toggle; if a rail engine is live it updates it in place.
+  const setUnderglowToggle = (on) => {
+    const prev = saveRef.current || {};
+    if (!(ownedRef.current || []).includes('neon-underglow')) return;
+    persist(prev.night ?? 0, ownedRef.current || [], { underglowOn: !!on });
+    if (engineRef.current) engineRef.current.setUnderglowOn(!!on);
   };
   // Single voice-playback path for Narrator lines AND cutscene cards (S3/S4): muted or voice-off = silent.
   // Embedded clips (voiceClips.js) play first; OMNI_AUDIO_BASE stays as the
@@ -766,13 +794,14 @@ export default function App() {
     setLeaving(true);
     leaveTimer.current = setTimeout(() => { setLeaving(false); fn(); }, 3000);
   };
-  const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, voice: true, allowSkip: false, controlMode: 'cinematic', autoFire: true, warnings: true, questArrow: true, questControl: 'stick' });
+  const [settings, setSettings] = useState({ invertX: true, invertY: true, sensitivity: 1.0, assist: 0.4, compass: false, muted: false, voice: true, allowSkip: false, controlMode: 'cinematic', warnings: true, questArrow: true, questControl: 'stick' });
   // Dev mode (testing only — see engine/devmode.js). Off by default; the
   // panel only exists while it is on, and nothing changes while it is off.
-  // Activation is HIDDEN: tap the settings (gear) icon 5 times fast (within
-  // ~3s) anywhere it appears — menu, in game, tavern, wherever — and dev mode
-  // turns on, adding a dev-settings button next to the settings button. Tap
-  // 5 times fast again (or the dev panel's TURN DEV MODE OFF) to turn it off.
+  // Activation is HIDDEN: tap the title wordmark 5 times fast (within
+  // ~3s) on the landing screen and dev mode turns on, adding a pink ✕
+  // button (top-right, every screen) that opens the dev panel. Tap the
+  // wordmark 5 times fast again (or the dev panel's TURN DEV MODE OFF)
+  // to turn it off.
   const [dev, setDev] = useState(loadDev);
   const devRef = useRef(dev); devRef.current = dev;
   const updateDev = (patch) => { const next = { ...devRef.current, ...patch }; devRef.current = next; setDev(next); saveDev(next); };
@@ -785,12 +814,14 @@ export default function App() {
     const on = !devRef.current.enabled;
     updateDev({ enabled: on });
     if (!on) setDevPanelOpen(false);
-    showDevToast(on ? 'DEV MODE ON — dev settings added next to the settings button' : 'DEV MODE OFF');
+    showDevToast(on ? 'DEV MODE ON — tap the pink ✕ (top-right) for the dev panel' : 'DEV MODE OFF');
   };
-  // Call this from EVERY settings-icon tap (menu, in-game HUD, tavern, ...).
-  // A normal single tap still does its usual job (open settings / pause); the
-  // 5th rapid tap additionally flips dev mode on or off.
-  const onSettingsIconTap = () => {
+  // Call this from every title-wordmark tap. The wordmark has no other
+  // job, so taps only count toward dev mode; the 5th rapid tap flips dev
+  // mode on or off. (BUILD 0.12, playtest §7: the settings gear is no
+  // longer a dev tap target — it just opens settings / pause like a
+  // normal button.)
+  const onWordmarkTap = () => {
     const now = performance.now();
     const recent = devTapTimes.current.filter((t) => now - t < DEV_TAP_WINDOW_MS);
     recent.push(now); devTapTimes.current = recent;
@@ -805,6 +836,19 @@ export default function App() {
   const [sandboxHud, setSandboxHud] = useState(null);
   const [sandboxToast, setSandboxToast] = useState(null);
   const [sandboxGuideOpen, setSandboxGuideOpen] = useState(false);
+  // BUILD 0.12 — kart guide (first use / after the first level): points the
+  // player at CART WORKS and explains the Chaos Coin upgrades. Shown once,
+  // the first time the tavern is entered after beating Night 1; the ❓
+  // KART GUIDE button in the tavern HUD re-opens it any time. The flag
+  // lives under its own localStorage key (like the sandbox guide), never
+  // in the main save.
+  const KART_GUIDE_KEY = 'dreamworld-kart-guide-v1';
+  const [kartGuideOpen, setKartGuideOpen] = useState(false);
+  const dismissKartGuide = (openBuilder) => {
+    try { localStorage.setItem(KART_GUIDE_KEY, 'seen'); } catch { /* ignore */ }
+    setKartGuideOpen(false);
+    if (openBuilder) openCartBuilder();
+  };
   const [sandboxFade, setSandboxFade] = useState(0);
   const [sandboxPaused, setSandboxPaused] = useState(false);
   const sandboxToastTimer = useRef(null);
@@ -817,6 +861,19 @@ export default function App() {
   };
   const exitSandbox = () => { setSandboxPaused(false); setScreen(sandboxReturnRef.current || 'landing'); };
   const dismissSandboxGuide = () => { saveSandboxDev({ ...loadSandboxDev(), guideDismissed: true }); setSandboxGuideOpen(false); };
+  // BUILD 0.12 — walk through a tavern door: fade the hub to black, then
+  // switch screens. Nightmare Town = the sandbox hunt (returns to the
+  // tavern); Hall of Mirrors = the Mirror Hub. The black overlay stays
+  // mounted on the new screen (questFade overlay below) and fades back
+  // in from it, so there is no hard cut out of the dark doorway.
+  const enterDoor = (dest) => {
+    setQuestFade(1);
+    setTimeout(() => {
+      if (dest === 'nightmare') enterSandbox('quest');
+      else if (dest === 'mirrors') setScreen('hallway');
+      setTimeout(() => setQuestFade(0), 150);
+    }, 950);
+  };
   // ---- Cart builder — CART WORKS (BUILD 0.05). Dev-mode only: the panel
   // opens over the Dream Central hub and the camera eases to the cart in
   // the east bay so the player watches it change as parts are fitted.
@@ -888,6 +945,18 @@ export default function App() {
   const openPause = () => { if (screen === 'quest') questRef.current?.pause(); else if (screen === 'gameplay') engineRef.current?.pause(); setPauseOpen(true); };
   const closePause = () => { setPauseOpen(false); if (screen === 'quest') questRef.current?.resume(); else if (screen === 'gameplay') engineRef.current?.resume(); };
   const quitToMenu = () => { setPauseOpen(false); setMode('free'); setScreen('landing'); };
+  // BUILD 0.12 — RETURN TO TAVERN (playtest §5): leave a rail run for the
+  // tavern without finishing it. Story mode only — the run's Chaos Coins
+  // bank first (win or loss: coins are kept, same as finish()), the night
+  // does NOT advance, and there is no results screen. Free mode has no
+  // tavern, so it keeps QUIT TO MENU only.
+  const quitRunToTavern = () => {
+    if (mode === 'story') {
+      const base = saveRef.current || {};
+      persist(night, ownedRef.current, { coins: (base.coins ?? 0) + (hud.coins || 0) }, base);
+    }
+    setPauseOpen(false); setScreen('quest');
+  };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   // Push live settings into the running rail engine so pause-menu changes
@@ -944,6 +1013,12 @@ export default function App() {
       )}
     </div>
   );
+  // BUILD 0.12 — pink ✕ (playtest §7): the dev-panel entry while dev mode
+  // is on. A 44px pink X on black, top-right on every screen (in the HUD
+  // button row on the 3D screens, fixed top-right elsewhere).
+  const DevX = () => (
+    <button onClick={() => setDevPanelOpen(true)} aria-label="Open dev panel" className="w-11 h-11 shrink-0 rounded-full bg-black border-2 border-[#ff2e9a] text-[#ff2e9a] text-xl font-black flex items-center justify-center active:scale-95 shadow-[0_0_12px_rgba(255,46,154,0.5)]">✕</button>
+  );
   const mountRef = useRef(null), engineRef = useRef(null), hallRef = useRef(null), reticleRef = useRef(null);
 
   const startLevel = (id) => { setLine(null); setLevel(id); setRunId((n) => n + 1); setScreen('gameplay'); };
@@ -973,7 +1048,20 @@ export default function App() {
   };
   // Record the win the moment the ride ends, so quitting here never replays a won night.
   // A win also records the boss beaten (both modes) — beating boss N unlocks Mirror N.
-  const finish = (s, won) => { let base = saveRef.current; if (won) base = recordBossWin(level, base); if (mode === 'story' && won) persistResult(true, base); setResult({ ...s, won }); setScreen('results'); };
+  // BUILD 0.12 — bank the run's Chaos Coins into the save (story mode,
+  // win or loss: coins earned are kept). A loss keeps the current night.
+  // persistResult() (the results-screen SAVE button) re-persists without
+  // re-banking, so the coins are never counted twice.
+  const finish = (s, won) => {
+    let base = saveRef.current; if (won) base = recordBossWin(level, base);
+    if (mode === 'story') {
+      const banked = (base.coins ?? 0) + (s.coins || 0);
+      if (won && night < 3) persist(night + 1, ownedRef.current, { pendingOffer: NIGHTS[night].offer, coins: banked }, base);
+      else if (won) persist(4, ownedRef.current, { completed: true, coins: banked }, base);
+      else persist(night, ownedRef.current, { coins: banked }, base);
+    }
+    setResult({ ...s, won }); setScreen('results');
+  };
 
   useEffect(() => {
     if ((screen !== 'hallway' && screen !== 'gameplay' && screen !== 'quest' && screen !== 'sandbox') || !mountRef.current) return;
@@ -1000,10 +1088,11 @@ export default function App() {
       setQuestFade(0);
       const N = NIGHTS[night], qc = applyUpgrades(resolveConfig({}), ownedRef.current), parts = qc.cartParts;
       // BUILD 0.05 — the hub cart carries the builder-equipped Nightmare
-      // Town parts (dev key only, and only while dev mode is on; with dev
-      // off the cart is the plain story cart). Filtered to the current
+      // Town parts (BUILD 0.12: open to all players now, not dev-only —
+      // the parts live under the sandbox key and the tavern's pink door
+      // is how any player reaches the hunt). Filtered to the current
       // stage so a stale stored equip can never ride early.
-      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, sandboxParts: devRef.current.enabled ? equippedForStage(loadSandboxDev().equipped || [], parts) : [], storyUnderglow: !!qc.storyUnderglow, settings: settingsRef.current, devSandbox: devRef.current.enabled }, { onState: setQstate, onDialogue: showLine, onSandbox: () => enterSandbox('quest'), onComplete: () => {
+      const qs = new QuestScene(el, { ...N.quest, cartParts: parts, sandboxParts: equippedForStage(loadSandboxDev().equipped || [], parts), underglowOwned: !!qc.underglowOwned, underglowOn: !!(saveRef.current && saveRef.current.underglowOn), settings: settingsRef.current, devSandbox: devRef.current.enabled }, { onState: setQstate, onDialogue: showLine, onSandbox: () => enterDoor('nightmare'), onHallway: () => enterDoor('mirrors'), onComplete: () => {
         // S1: grant the quest's required unlocks here, not only per-objective. A normal completion
         // already got them (Set dedupe = no-op); a SKIP gets them too, so the cart is never invisible.
         const missing = N.quest.objectives.filter((o) => !o.optional && o.unlocks && !ownedRef.current.includes(o.unlocks)).map((o) => o.unlocks);
@@ -1015,6 +1104,13 @@ export default function App() {
       } });
       qs.on('prologueFade', () => setQuestFade(1)); // prologue cart sequence: fade the hub to black
       qs.on('objective', ({ id }) => { const o = N.quest.objectives.find((x) => x.id === id); if (o && o.unlocks) { const next = [...new Set([...ownedRef.current, o.unlocks])]; setOwnedBoth(next); qs.setCartParts(applyUpgrades(resolveConfig({}), next).cartParts); } });
+      // BUILD 0.12 — kart guide, first tavern visit after beating Night 1
+      // (once ever). Brand-new players see it after their first level;
+      // existing saves with a beaten night see it on their next entry.
+      try {
+        const sv = saveRef.current;
+        if (sv && (sv.furthestNight ?? sv.night ?? 0) >= 1 && !localStorage.getItem(KART_GUIDE_KEY)) setKartGuideOpen(true);
+      } catch { /* ignore */ }
       questRef.current = qs; window.__xf = { ...(window.__xf || {}), quest: () => qs };
       // Hot-swap the hub avatar to the loaded xFactor GLB rig when ready;
       // the stand-in shows until then (and stays if the load fails).
@@ -1029,9 +1125,10 @@ export default function App() {
     }
     setHud(INIT_HUD);
     const base = { ...WORLDS[level], settings: settingsRef.current, difficultyMode: difficultyRef.current };
-    // Mirror runs carry the player's story upgrades: the lantern, other
-    // abilities, weapon + stat upgrades and signs all ride along, minus
-    // anything toggled off in mirror settings (mirrorOff / mirrorAllOff).
+    // Mirror runs carry the player's story upgrades: abilities, weapon +
+    // stat upgrades and signs all ride along, minus anything toggled off
+    // in mirror settings (mirrorOff / mirrorAllOff). (The lantern used to
+    // be listed here — removed in 0.12; the neon underglow IS the light.)
     // The cart itself ('cart-base') always rides along. Story mode is
     // unchanged (full owned list, no toggles). Toggles apply to the next
     // mirror run — the engine config is built here, when the run starts.
@@ -1039,11 +1136,17 @@ export default function App() {
       ? allOwned.filter((id) => id === 'cart-base' || (!mirrorAllOff && !mirrorOff.includes(id)))
       : ownedRef.current;
     const cfg = applyUpgrades(resolveConfig(base), mode === 'story' ? ownedRef.current : mirrorIds);
+    // BUILD 0.12 — the underglow toggle: owned (from the catalog purchase,
+    // or the mirror toggles in free mode) + the saved on/off state.
+    // Default OFF unless the player switched it on.
+    cfg.underglowOwned = (mode === 'story' ? ownedRef.current : mirrorIds).includes('neon-underglow');
+    cfg.underglowOn = !!(saveRef.current && saveRef.current.underglowOn);
     // BUILD 0.05 — equipped Nightmare Town parts ride on the rail (visuals
-    // + gameplay effects, see cartCustom.js). Dev key only, dev mode only,
-    // filtered to the current stage; with dev off the rail cart is the plain
-    // story cart. Applies to the next ride, like the mirror toggles above.
-    cfg.sandboxParts = devRef.current.enabled ? equippedForStage(loadSandboxDev().equipped || [], cfg.cartParts) : [];
+    // + gameplay effects, see cartCustom.js). BUILD 0.12: open to all
+    // players now, not dev-only — filtered to the current stage; with no
+    // parts found the rail cart is the plain story cart. Applies to the
+    // next ride, like the mirror toggles above.
+    cfg.sandboxParts = equippedForStage(loadSandboxDev().equipped || [], cfg.cartParts);
     const e = new Omni3DEngine(el, cfg, {
       onStateUpdate: (s) => setHud((p) => ({ ...p, ...s })),
       onReticle: (x, y, lock, cine) => {
@@ -1097,8 +1200,10 @@ export default function App() {
       {/* Prologue fade: quest completion fades the hub to black, the garage
           fades back in from it, and the level's own introFade carries the
           chain the rest of the way — no hard cut anywhere. Always mounted
-          on quest/garage so the opacity transition runs both ways. */}
-      {(screen === 'quest' || screen === 'garage') && <div className="absolute inset-0 z-40 pointer-events-none bg-black" style={{ opacity: questFade, transition: 'opacity 0.9s ease' }} />}
+          on quest/garage so the opacity transition runs both ways. BUILD
+          0.12: also mounted on hallway/sandbox so a tavern-door walk
+          fades back in from black on the new screen (see enterDoor). */}
+      {(screen === 'quest' || screen === 'garage' || screen === 'hallway' || screen === 'sandbox') && <div className="absolute inset-0 z-40 pointer-events-none bg-black" style={{ opacity: questFade, transition: 'opacity 0.9s ease' }} />}
       {line && (screen === 'gameplay' || screen === 'results' || screen === 'quest') && (
         <div className="absolute left-0 right-0 z-30 px-5 pointer-events-none" style={line.speaker === 'chris' ? { top: screen === 'results' ? 16 : 108 } : { bottom: screen === 'gameplay' ? 150 : screen === 'quest' ? 130 : 90 }}>
           <div className="max-w-lg mx-auto text-center px-4 py-3 rounded-xl bg-black/60 border" style={{ borderColor: `${line.color || '#9ca3af'}55` }}><span className="text-[13px] font-black tracking-widest uppercase mr-2" style={{ color: line.color || '#9ca3af' }}>{line.name}</span><span className="text-lg italic text-gray-100">{line.text}</span></div>
@@ -1110,8 +1215,13 @@ export default function App() {
         <MenuParallaxBg leaving={leaving} />
         <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 py-12" style={{ opacity: leaving ? 0 : 1, transition: 'opacity 0.5s ease', pointerEvents: leaving ? 'none' : 'auto' }}>
           <button onClick={() => setSettings((s) => ({ ...s, muted: !s.muted }))} aria-label={settings.muted ? 'Unmute title music' : 'Mute title music'} className="absolute top-4 right-4 z-20 w-11 h-11 rounded-full bg-[#0b0416]/85 border border-white/25 text-lg active:scale-95 flex items-center justify-center">{settings.muted ? '🔇' : '🔊'}</button>
+          {/* BUILD 0.12 — pink ✕ (playtest §7): dev-panel entry, left of the
+              mute button while dev mode is on. */}
+          {dev.enabled && <div className="absolute top-4 right-[4.5rem] z-20"><DevX /></div>}
           <div className="text-center mt-6 w-full max-w-[560px]">
-            <img src={WORDMARK_SRC} alt="xFactor in Dreamworld" draggable={false} className="w-full h-auto" style={{ filter: 'drop-shadow(0 0 22px rgba(216,180,254,0.28)) drop-shadow(0 2px 10px rgba(0,0,0,0.55))' }} />
+            {/* BUILD 0.12 — the title wordmark is the (hidden) dev-mode tap
+                target now (playtest §7): 5 fast taps toggles dev mode. */}
+            <img src={WORDMARK_SRC} onClick={onWordmarkTap} alt="xFactor in Dreamworld" draggable={false} className="w-full h-auto" style={{ filter: 'drop-shadow(0 0 22px rgba(216,180,254,0.28)) drop-shadow(0 2px 10px rgba(0,0,0,0.55))' }} />
           </div>
           <div className="w-full max-w-xs space-y-4">
             {confirmNew ? (
@@ -1128,7 +1238,7 @@ export default function App() {
             {save && !confirmNew && (save.completed
               ? <button onClick={() => startWithTransition(() => beginStory(null))} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">STORY COMPLETE • PLAY AGAIN</button>
               : <button onClick={() => startWithTransition(() => beginStory(save))} className="w-full py-4 rounded-2xl g-next text-black font-black tracking-widest active:scale-95">CONTINUE • NIGHT {save.night + 1}</button>)}
-            <button onClick={() => { onSettingsIconTap(); setScreen('settings'); }} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>SETTINGS</span></button>
+            <button onClick={() => setScreen('settings')} className="w-full py-4 rounded-2xl bg-[#130724]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-bold tracking-widest active:scale-95 flex items-center justify-center gap-2"><SettingsIcon className="w-5 h-5" /><span>SETTINGS</span></button>
           </div>
           <div className="text-center space-y-2">
             {openMirrors.length === 0 ? (
@@ -1167,10 +1277,9 @@ export default function App() {
         <div className="relative z-10 flex flex-col gap-6 h-full px-6 py-8 bg-[#05020a] max-w-md mx-auto overflow-y-auto">
           <div className="sticky top-0 z-10 -mx-6 px-6 pt-2 pb-3 bg-[#05020a] shrink-0 space-y-2">
             <div className="flex items-center gap-4"><button onClick={() => setScreen('landing')} className="p-2.5 rounded-xl bg-[#140824] border border-[#00f3ff]/30 text-[#00f3ff]"><ArrowLeft className="w-5 h-5" /></button><h2 className="text-xl font-black tracking-wider">SETTINGS</h2>
-              {/* The settings gear is a dev-mode tap target too: 5 fast taps
-                  anywhere the gear appears toggles dev mode (see devmode.js). */}
-              <button onClick={onSettingsIconTap} aria-label="Settings" className="ml-auto p-2.5 rounded-xl bg-[#140824] border border-white/15 text-gray-300 active:scale-95"><SettingsIcon className="w-5 h-5" /></button>
-              {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2.5 rounded-xl bg-amber-400/15 border border-amber-400/50 text-amber-200 text-xs font-black tracking-widest active:scale-95">⚙ DEV</button>}
+              {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="ml-auto px-3 py-2.5 rounded-xl bg-amber-400/15 border border-amber-400/50 text-amber-200 text-xs font-black tracking-widest active:scale-95">⚙ DEV</button>}
+              {/* BUILD 0.12 — pink ✕ (playtest §7): dev-panel entry. */}
+              {dev.enabled && <DevX />}
             </div>
             <p className="text-[11px] text-gray-500 tracking-widest">xFactor in Dreamworld v{BUILD} • Omni3D engine {ENGINE_VERSION}</p>
           </div>
@@ -1188,7 +1297,7 @@ export default function App() {
                 ))}
               </div>
               <p className="-mt-2 text-[10px] text-gray-500">Joystick: on-screen stick • Tap: tap the ground to walk • Keys: WASD / arrows. Switchable mid-game from the pause menu.</p>
-              {[['autoFire', 'Auto-fire when aiming at a target'], ['warnings', 'Incoming-shot warning arrows'], ['compass', 'Enemy compass arrow (easier mode)'], ['questArrow', 'Quest direction arrow'], ['invertX', 'Manual mode: drag right = look right'], ['invertY', 'Manual mode: drag down = look down'], ['muted', 'Mute audio'], ['voice', 'Voice narration (spoken lines)'], ['allowSkip', 'Allow quest skip']].map(([key, label]) => (
+              {[['warnings', 'Incoming-shot warning arrows'], ['compass', 'Enemy compass arrow (easier mode)'], ['questArrow', 'Quest direction arrow'], ['invertX', 'Manual mode: drag right = look right'], ['invertY', 'Manual mode: drag down = look down'], ['muted', 'Mute audio'], ['voice', 'Voice narration (spoken lines)'], ['allowSkip', 'Allow quest skip']].map(([key, label]) => (
                 <label key={key} className="flex items-center justify-between cursor-pointer"><span className="text-sm text-gray-200">{label}</span><input type="checkbox" checked={settings[key]} onChange={(e) => setSettings({ ...settings, [key]: e.target.checked })} className="w-5 h-5 accent-[#ff007f]" /></label>
               ))}
               <div className="space-y-2 pt-2">
@@ -1209,18 +1318,18 @@ export default function App() {
               ))}
             </div>
           </div>
-          <div className="p-5 shrink-0 rounded-2xl bg-[#0e051a] border border-[#00f3ff]/30 space-y-2">
-            <h3 className="text-xs font-extrabold text-[#00f3ff] uppercase tracking-widest">100% Mode — promos & testing</h3>
-            <p className="text-[11px] text-gray-400">Unlocks all 4 levels (Mirror Hub), every weapon tier and every upgrade — no replaying to reach anything. For promo videos and testing. Turning it off keeps what was unlocked.</p>
-            <button onClick={() => setHundred(!(save && save.hundred))} className={`w-full py-3.5 rounded-xl font-black tracking-widest active:scale-95 ${save && save.hundred ? 'bg-[#00f3ff] text-black' : 'bg-[#130724] border border-[#00f3ff]/50 text-[#00f3ff]'}`}>{save && save.hundred ? '✓ 100% MODE: ON — TAP TO TURN OFF' : '100% MODE: OFF — TAP TO UNLOCK EVERYTHING'}</button>
-          </div>
+          {/* BUILD 0.12 (playtest §6): 100% Mode is dev-panel only now —
+              it no longer shows in Settings, where a normal player could
+              tap it by accident and unlock everything. The toggle lives
+              in the Dev Panel (see below). */}
           {/* Dev settings — ONLY while dev mode is on. Dev mode itself is
-              hidden: tap the settings gear 5 times fast anywhere it appears
-              to turn it on (see devmode.js). Nothing here shows otherwise. */}
+              hidden: tap the title wordmark 5 times fast on the landing
+              screen to turn it on (see devmode.js). Nothing here shows
+              otherwise. */}
           {dev.enabled && (
             <div className="p-5 shrink-0 rounded-2xl bg-[#0e051a] border border-amber-400/40 space-y-3">
               <h3 className="text-xs font-extrabold text-amber-300 uppercase tracking-widest">Dev Settings — testing only</h3>
-              <p className="text-[11px] text-gray-400">Testing tools: skip the hub, jump to any night or level, fast-forward, auto-play, god mode. Tap the settings gear 5 times fast anywhere to turn dev mode off again — or use the button below. The dev panel opens from the pause menu, the title screen, or Shift+D.</p>
+              <p className="text-[11px] text-gray-400">Testing tools: skip the hub, jump to any night or level, fast-forward, auto-play, god mode. Tap the title wordmark 5 times fast to turn dev mode off again — or use the button below. The dev panel opens from the pause menu, the title screen, or Shift+D.</p>
               <button onClick={() => setDevPanelOpen(true)} className="w-full py-3 rounded-xl bg-amber-400/15 border border-amber-400/50 text-amber-200 font-black tracking-widest text-sm active:scale-95">OPEN DEV PANEL</button>
               <button onClick={() => { if (confirmResetSave) resetSave(); else setConfirmResetSave(true); }} className="w-full py-3 rounded-xl bg-[#130724] border border-red-500/50 text-red-300 font-black tracking-widest text-sm active:scale-95">{confirmResetSave ? 'TAP AGAIN TO CONFIRM — ERASE SAVE' : 'RESET SAVE DATA'}</button>
               {confirmResetSave && <p className="text-[11px] text-red-300 text-center">This erases your story progress, unlocks and mirrors. It cannot be undone.</p>}
@@ -1236,9 +1345,11 @@ export default function App() {
           <div className="flex justify-between items-center pointer-events-auto hud-interactive">
             <button onClick={() => setScreen('landing')} className="px-3.5 py-2 rounded-xl bg-[#0b0416]/90 border border-[#00f3ff]/40 text-[#00f3ff] text-xs font-bold flex items-center gap-1.5"><ArrowLeft className="w-4 h-4" /><span>MENU</span></button>
             <div className="flex gap-2">
-              {/* Settings gear: a dev-mode tap target (5 fast taps toggles dev
-                  mode). While dev is on it opens the dev panel instead. */}
-              <button onClick={() => { onSettingsIconTap(); if (devRef.current.enabled) setDevPanelOpen(true); }} aria-label="Settings" className="px-3 py-2 rounded-xl bg-[#0b0416]/90 border border-white/20 text-gray-300 text-xs font-bold active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
+              {/* Settings gear: opens the dev panel while dev is on, Settings
+                  when it is off. (BUILD 0.12: no longer a dev tap target.) */}
+              <button onClick={() => { if (devRef.current.enabled) setDevPanelOpen(true); else setScreen('settings'); }} aria-label="Settings" className="px-3 py-2 rounded-xl bg-[#0b0416]/90 border border-white/20 text-gray-300 text-xs font-bold active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
+              {/* BUILD 0.12 — pink ✕ (playtest §7): dev-panel entry. */}
+              {dev.enabled && <DevX />}
               <button onClick={() => setMirrorPanelOpen((v) => !v)} className="px-3.5 py-2 rounded-xl bg-[#0b0416]/90 border border-[#ff007f]/40 text-[#ff007f] text-xs font-extrabold tracking-widest active:scale-95">⬆ UPGRADES{mirrorToggleIds.length ? ` • ${mirrorToggleIds.filter((id) => !mirrorAllOff && !mirrorOff.includes(id)).length} ON` : ''}</button>
             </div>
           </div>
@@ -1268,7 +1379,7 @@ export default function App() {
               <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#090314]/85 border border-amber-400/50">
                 <div className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center font-black text-black text-lg" style={{ background: 'radial-gradient(circle at 35% 30%, #fff7cc, #ffd94d 45%, #b8860b 100%)', boxShadow: '0 0 12px rgba(255,217,77,0.55), inset 0 0 0 2px rgba(120,72,0,0.55)' }}>⬡</div>
                 <div>
-                  <p className="text-2xl leading-none font-mono font-black text-amber-300">{hud.score.toLocaleString()}</p>
+                  <p className="text-2xl leading-none font-mono font-black text-amber-300">{(hud.coins ?? 0).toLocaleString()}</p>
                   <p className="text-[9px] font-black tracking-[0.3em] text-amber-200/70 mt-0.5">CHAOS</p>
                 </div>
               </div>
@@ -1283,9 +1394,11 @@ export default function App() {
                 <div className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/30 text-right"><p className="text-[9px] text-gray-400 font-bold">INTEGRITY</p><p className="text-xs font-mono font-black">{Math.round((hud.health / (hud.maxHealth || 100)) * 100)}%</p></div>
                 {mode === 'free' && <button onClick={cycleMode} className="px-3 py-2 rounded-xl bg-[#160829]/90 border border-[#00f3ff]/50 text-[#00f3ff] text-[10px] font-black flex items-center gap-1"><Compass className="w-3.5 h-3.5" /><span>{hud.mode}</span></button>}
                 {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-amber-400/50 text-amber-300 text-xs font-bold">⚙ DEV</button>}
-                {/* Settings gear: opens pause (the in-game settings) and is a
-                    dev-mode tap target — 5 fast taps toggles dev mode. */}
-                <button onClick={() => { onSettingsIconTap(); openPause(); }} aria-label="Settings" className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
+                {/* BUILD 0.12 — pink ✕ (playtest §7): dev-panel entry, right
+                    next to pause. */}
+                {dev.enabled && <DevX />}
+                {/* Settings gear: opens pause (the in-game settings). */}
+                <button onClick={openPause} aria-label="Settings" className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
                 <button onClick={openPause} className="px-3 py-2.5 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">⏸ PAUSE</button>
               </div>
             </div>
@@ -1301,22 +1414,30 @@ export default function App() {
           {/* Side bars (BUILD 0.07): EMP-type upgrades with cooldown on the
               left and right edges, like the marked-up mockup. No portraits.
               The LANTERN ability is scrapped — the neon underglow is the
-              light source, so the left bar carries a NEON status chip
-              instead. The exhaust boost is design-track; no EXHAUST button
-              yet. */}
+              light source, so the left bar carries a NEON chip instead, and
+              the chip is a TOGGLE (BUILD 0.12): tap it to switch the
+              underglow on/off mid-ride, once it is bought. The Exhaust
+              Boost (catalog #7) rides the right bar with Overdrive once
+              bought — tap BOOST for the 4-second burst. */}
           {(() => {
-            const abs = (hud.abilities || []).filter((a) => a.id !== 'lantern');
+            const abs = hud.abilities || [];
             const leftAbs = abs.filter((a) => a.id === 'shield' || a.id === 'brake');
-            const rightAbs = abs.filter((a) => a.id === 'overdrive');
+            const rightAbs = abs.filter((a) => a.id === 'overdrive' || a.id === 'exhaust');
             const barBtn = (a) => (
               <button key={a.id} onClick={() => engineRef.current?.useAbility(a.id)} className={`w-16 py-2.5 rounded-xl border text-[9px] font-black tracking-wider ${a.active ? 'border-[#ffee00] text-black bg-[#ffee00]' : a.ready ? 'border-[#00f3ff] text-[#00f3ff] bg-[#0b0416]/90' : 'border-white/15 text-gray-500 bg-[#0b0416]/80'}`} style={!a.ready && !a.active ? { backgroundImage: `linear-gradient(0deg, rgba(0,243,255,0.25) ${a.pct * 100}%, transparent 0)` } : undefined}>{a.label}</button>
             );
+            const ugOwned = (ownedRef.current || []).includes('neon-underglow');
+            const neonChip = (
+              <div className={`flex flex-col items-center gap-1.5 px-1.5 py-2 rounded-xl border ${hud.neon ? 'border-[#ff007f]/60 bg-[#0b0416]/90' : 'border-white/15 bg-[#0b0416]/70'}`}>
+                <span className={`w-2.5 h-2.5 rounded-full ${hud.neon ? 'bg-[#ff007f] shadow-[0_0_10px_#ff007f]' : 'bg-gray-600'}`} />
+                <span className={`text-[9px] font-black tracking-[0.2em] ${hud.neon ? 'text-[#ff007f]' : 'text-gray-500'}`} style={{ writingMode: 'vertical-rl' }}>NEON</span>
+              </div>
+            );
             return (<>
               <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-2 pointer-events-auto hud-interactive">
-                <div className={`flex flex-col items-center gap-1.5 px-1.5 py-2 rounded-xl border ${hud.neon ? 'border-[#ff007f]/60 bg-[#0b0416]/90' : 'border-white/15 bg-[#0b0416]/70'}`}>
-                  <span className={`w-2.5 h-2.5 rounded-full ${hud.neon ? 'bg-[#ff007f] shadow-[0_0_10px_#ff007f]' : 'bg-gray-600'}`} />
-                  <span className={`text-[9px] font-black tracking-[0.2em] ${hud.neon ? 'text-[#ff007f]' : 'text-gray-500'}`} style={{ writingMode: 'vertical-rl' }}>NEON</span>
-                </div>
+                {ugOwned
+                  ? <button key="neon-toggle" onClick={() => setUnderglowToggle(!hud.neon)} aria-label="Toggle Neon Underglow" className="active:scale-95">{neonChip}</button>
+                  : neonChip}
                 {leftAbs.map(barBtn)}
               </div>
               <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10 flex flex-col items-center gap-2 pointer-events-auto hud-interactive">
@@ -1365,7 +1486,7 @@ export default function App() {
               <div className="flex-1" />
               <div className="bg-[#090314]/90 border border-[#00f3ff]/35 px-4 py-2.5 rounded-2xl pointer-events-auto hud-interactive text-center">
                 <p className="text-xs font-black text-[#ff007f] uppercase">{cfg.weaponName}</p>
-                <p className="text-[10px] text-gray-300">{(settings.controlMode || 'cinematic') === 'manual' ? 'Drag to look • tap to shoot • swipe UP for EMP' : 'Drag to aim & peek • auto-fires on target • tap to shoot'}</p>
+                <p className="text-[10px] text-gray-300">{(settings.controlMode || 'cinematic') === 'manual' ? 'Drag to look • tap to shoot • swipe UP for EMP' : 'Drag to aim & peek • tap to shoot'}</p>
               </div>
               <div className="flex-1 flex justify-end items-end gap-2 pointer-events-auto hud-interactive">
                 {(settings.controlMode || 'cinematic') === 'manual' && <button onClick={() => engineRef.current?.turnAround()} className="px-3 py-2 rounded-xl bg-[#160829] border border-[#ffee00]/50 text-[#ffee00] font-black text-xs">⟲ REAR</button>}
@@ -1387,10 +1508,16 @@ export default function App() {
             </div>
             <div className="flex gap-2 pointer-events-auto hud-interactive">
               {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-amber-400/50 text-amber-300 text-[10px] font-bold">⚙ DEV</button>}
-              {dev.enabled && <button onClick={openCartBuilder} className="px-3 py-2 rounded-xl bg-[#ff007f]/90 border border-[#ff2e9a] text-white text-[10px] font-black tracking-widest active:scale-95">🔧 CART WORKS</button>}
-              {/* Settings gear: opens pause (the in-game settings) and is a
-                  dev-mode tap target — 5 fast taps toggles dev mode. */}
-              <button onClick={() => { onSettingsIconTap(); openPause(); }} aria-label="Settings" className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
+              {/* BUILD 0.12 — CART WORKS is open to every player now (was
+                  dev-only): the builder fits Nightmare Town parts onto the
+                  cart in the east bay. The ❓ button re-opens the kart
+                  guide that first appears after Night 1. */}
+              <button onClick={openCartBuilder} className="px-3 py-2 rounded-xl bg-[#ff007f]/90 border border-[#ff2e9a] text-white text-[10px] font-black tracking-widest active:scale-95">🔧 CART WORKS</button>
+              <button onClick={() => setKartGuideOpen(true)} aria-label="Kart guide" className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-[#00f3ff]/50 text-[#00f3ff] text-[10px] font-black tracking-widest active:scale-95">❓ KART GUIDE</button>
+              {/* BUILD 0.12 — pink ✕ (playtest §7): dev-panel entry. */}
+              {dev.enabled && <DevX />}
+              {/* Settings gear: opens pause (the in-game settings). */}
+              <button onClick={openPause} aria-label="Settings" className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
               <button onClick={openPause} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-[10px] font-bold">⏸ PAUSE</button>
               {settings.allowSkip && <button onClick={() => questRef.current?.skip()} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-[10px] font-bold">SKIP ▶▶</button>}
             </div>
@@ -1410,10 +1537,11 @@ export default function App() {
         </div>
       )}
 
-      {/* Cart builder — CART WORKS (BUILD 0.05, dev mode only). Bottom sheet
-          over the hub; the camera is already eased onto the cart in the east
-          bay, so equips show live on the 3D cart behind this panel. Unfound
-          parts show as locked with NO hiding-spot hint. */}
+      {/* Cart builder — CART WORKS (BUILD 0.05; open to all players in
+          0.12). Bottom sheet over the hub; the camera is already eased
+          onto the cart in the east bay, so equips show live on the 3D
+          cart behind this panel. Unfound parts show as locked with NO
+          hiding-spot hint. */}
       {screen === 'quest' && builderOpen && builderState && (
         <div className="absolute inset-x-0 bottom-0 z-40 px-4 pb-4 pointer-events-none">
           <div className="pointer-events-auto hud-interactive max-w-md mx-auto max-h-[62vh] overflow-y-auto rounded-2xl bg-[#0e051a]/95 border border-[#ff007f]/60 p-4 space-y-3 shadow-2xl">
@@ -1421,7 +1549,7 @@ export default function App() {
               <div>
                 <p className="text-[10px] font-black tracking-widest text-[#ff2e9a] uppercase">Dream Central • Cart Works</p>
                 <h2 className="text-lg font-black tracking-widest">CUSTOMIZE THE CART</h2>
-                <p className="text-[11px] text-gray-400">Stage {builderState.stage} — {STAGE_NAMES[builderState.stage]} • {builderState.found.length}/8 found • {builderState.equipped.length} equipped</p>
+                <p className="text-[11px] text-gray-400">Stage {builderState.stage} — {STAGE_NAMES[builderState.stage]} • {builderState.found.length}/{CUSTOM_PARTS.length} found • {builderState.equipped.length} equipped</p>
               </div>
               <button onClick={closeCartBuilder} aria-label="Close cart builder" className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 text-xs font-black shrink-0">✕</button>
             </div>
@@ -1442,12 +1570,31 @@ export default function App() {
                     </div>
                     <p className="text-[11px] text-gray-400 mt-1">{def.effect}</p>
                     {status === 'stage-locked' && <p className="text-[10px] text-amber-300/90 mt-1">Found, but this cart is only Stage {builderState.stage} ({STAGE_NAMES[builderState.stage]}). Reach Stage {def.minStage} ({STAGE_NAMES[def.minStage]}) to fit it.</p>}
-                    {status === 'unfound' && <p className="text-[10px] text-gray-500 mt-1">Find it in the Nightmare Town sandbox (dev mode) to fit it here.</p>}
+                    {status === 'unfound' && <p className="text-[10px] text-gray-500 mt-1">Find it in Nightmare Town — through the pink door in the tavern — to fit it here.</p>}
                   </div>
                 );
               })}
             </div>
-            <p className="text-[10px] text-gray-500 text-center">Parts are found in the Nightmare Town sandbox (dev mode) and fitted here. Equipped parts ride on the rail — visuals + speed, handling, lantern and shield effects. Open frame at every stage; Ego always visible.</p>
+            <p className="text-[10px] text-gray-500 text-center">Parts are found in Nightmare Town (the pink door in the tavern) and fitted here. Equipped parts ride on the rail — visuals + speed, handling, and shield effects. Open frame at every stage; Ego always visible.</p>
+          </div>
+        </div>
+      )}
+
+      {/* Kart guide (BUILD 0.12): first use / after the first level. Directs
+          the player to the kart and explains the Chaos Coin upgrades. */}
+      {screen === 'quest' && kartGuideOpen && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-[#0e051a] border border-[#ff007f]/50 p-5 space-y-3 max-h-[86vh] overflow-y-auto">
+            <h2 className="text-lg font-black tracking-widest text-center text-[#ff007f]">YOUR KART, YOUR UPGRADES</h2>
+            <p className="text-[11px] text-gray-400 text-center -mt-1">The cart in the east bay is yours to build — and Chaos Coins are how you pay for it.</p>
+            <div className="text-sm text-gray-200 space-y-1.5">
+              <p><b className="text-white">🔧 CART WORKS:</b> tap the pink CART WORKS button up top to open the builder. It fits parts onto the cart in the east bay — you watch it change live.</p>
+              <p><b className="text-white">⬡ Chaos Coins:</b> you earn them on the rail — shooters 1, divers 1, snipers 2, tanks 3, bosses 20 — and they bank at the end of every ride, win or lose. Spend them between nights in the garage shop: Neon Underglow (100 coins — top speed +8%, see further in the dark) and Exhaust Boost (90 coins — a 4-second burst on the rail).</p>
+              <p><b className="text-white">Nightmare Town:</b> 7 cart parts are hidden out there — tires, rims, spoiler, shield, turbo, exhaust, glow. Walk through the pink NIGHTMARE TOWN door in the north wall of this tavern to hunt for them, then fit what you find in CART WORKS. A part only fits once your cart reaches its stage.</p>
+              <p><b className="text-white">Hall of Mirrors:</b> the cyan door in the north wall takes you to the Mirror Hub, where you replay beaten nights with your upgrades riding along.</p>
+            </div>
+            <button onClick={() => dismissKartGuide(true)} className="w-full py-3 rounded-2xl bg-[#ff007f] text-white font-black tracking-widest">🔧 OPEN CART WORKS</button>
+            <button onClick={() => dismissKartGuide(false)} className="w-full py-2.5 rounded-2xl bg-[#180a2e] border border-white/15 font-bold tracking-widest text-sm">GOT IT</button>
           </div>
         </div>
       )}
@@ -1495,6 +1642,13 @@ export default function App() {
               <p className="text-[10px] text-gray-500">Fire rate, orb speed and damage taken apply right away; enemy health &amp; count apply on your next ride.</p>
             </div>
             <button onClick={closePause} className="w-full py-3.5 rounded-2xl bg-[#ff007f] text-white font-black tracking-widest">RESUME</button>
+            {/* BUILD 0.12 — RETURN TO TAVERN (playtest §5): rail runs only,
+                story mode only. Coins earned this ride bank first; the
+                night stays where it is. */}
+            {screen === 'gameplay' && mode === 'story' && (<>
+              <button onClick={quitRunToTavern} className="w-full py-3 rounded-2xl bg-[#0e051a] border border-[#00f3ff]/50 text-[#00f3ff] font-black tracking-widest">RETURN TO TAVERN</button>
+              <p className="text-[10px] text-gray-500 text-center -mt-2">Coins earned this ride are banked — the night stays where it is.</p>
+            </>)}
             {dev.enabled && <button onClick={() => { closePause(); setDevPanelOpen(true); }} className="w-full py-3 rounded-2xl bg-amber-400/15 border border-amber-400/50 text-amber-200 font-black tracking-widest">⚙ DEV PANEL</button>}
             <button onClick={quitToMenu} className="w-full py-2.5 rounded-2xl bg-[#180a2e] border border-white/15 font-bold tracking-widest text-sm">QUIT TO MENU</button>
           </div>
@@ -1519,12 +1673,40 @@ export default function App() {
         const c = applyUpgrades(resolveConfig({}), owned), N = NIGHTS[night];
         return (
           <div className="relative z-10 h-full flex flex-col items-center justify-between px-6 py-12 g-bg max-w-md mx-auto">
+            {/* BUILD 0.12 — pink ✕ (playtest §7): dev-panel entry. */}
+            {dev.enabled && <div className="absolute top-4 right-4 z-30"><DevX /></div>}
             <div className="text-center space-y-2 mt-6"><p className="text-xs font-bold text-[#ff007f] tracking-widest">CART READY</p><h2 className="text-2xl font-black">{N.title.split(': ')[1]}</h2></div>
             <div className="w-full p-5 rounded-2xl bg-[#110622] border border-[#00f3ff]/30 space-y-2">
               <p className="text-[11px] text-gray-400 uppercase font-bold">Signs noticed</p><p className="text-sm"><b className="text-[#00f3ff]">{owned.filter((id) => /^sign-\d$/.test(id)).length}</b> of 4{owned.some((id) => id.startsWith('sign-bonus')) ? ' • the Third X found' : ''} • Ego feels stronger</p>
               <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Cart parts</p><p className="text-sm">{c.cartParts.join(' • ') || 'none yet'}</p>
-              {c.storyUnderglow && (<><p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Neon lights</p><p className="text-sm"><b className="text-[#ff007f]">Neon Underglow</b> — lit in the Neon Void • top speed +8%</p></>)}
-              {dev.enabled && (() => { const kit = equippedForStage(loadSandboxDev().equipped || [], c.cartParts); return (<><p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Nightmare Town kit</p><p className="text-sm">{kit.length ? CUSTOM_PARTS.filter((p) => kit.includes(p.id)).map((p) => p.name).join(' • ') : 'none equipped — fit parts in CART WORKS (dev mode, quest hub)'}</p></>); })()}
+              <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Chaos Coins</p>
+              <p className="text-sm"><b className="text-amber-300 text-lg">{(save?.coins ?? 0).toLocaleString()}</b> <span className="text-gray-400">banked — earn more on the rail</span></p>
+              {/* BUILD 0.12 — Chaos Coin shop: Neon Underglow + Exhaust
+                  Boost are bought here with banked Chaos Coins. Underglow
+                  is toggleable and defaults OFF on purchase; Exhaust Boost
+                  needs Night 2 (Stage 2). */}
+              <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Neon lights</p>
+              {owned.includes('neon-underglow') ? (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm"><b className="text-[#ff007f]">Neon Underglow</b> — top speed +8%, see further in the dark while on</p>
+                  <button onClick={() => setUnderglowToggle(!(save && save.underglowOn))} className={`shrink-0 px-3 py-1.5 rounded-xl text-[10px] font-black tracking-widest active:scale-95 ${save && save.underglowOn ? 'bg-[#ff007f] text-white' : 'bg-[#130724] border border-[#ff007f]/50 text-[#ff007f]'}`}>{save && save.underglowOn ? 'ON' : 'OFF'}</button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm"><b className="text-[#ff007f]">Neon Underglow</b> — 100 Chaos Coins • top speed +8%, see further in the dark</p>
+                  <button disabled={(save?.coins ?? 0) < 100} onClick={() => buyUpgrade('neon-underglow', 100)} className="shrink-0 px-3 py-1.5 rounded-xl text-[10px] font-black tracking-widest bg-[#ff007f] text-white active:scale-95 disabled:opacity-40 disabled:bg-gray-700">BUY 100</button>
+                </div>
+              )}
+              <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Boost</p>
+              {owned.includes('ability-exhaust') ? (
+                <p className="text-sm"><b className="text-[#00f3ff]">Exhaust Boost</b> — BOOST button on the rail: sudden burst forward for 4s</p>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm"><b className="text-[#00f3ff]">Exhaust Boost</b> — 90 Chaos Coins • sudden burst forward for 4s{night < 1 ? ' • needs Night 2 (Stage 2)' : ''}</p>
+                  <button disabled={(save?.coins ?? 0) < 90 || night < 1} onClick={() => buyUpgrade('ability-exhaust', 90)} className="shrink-0 px-3 py-1.5 rounded-xl text-[10px] font-black tracking-widest bg-[#00f3ff] text-black active:scale-95 disabled:opacity-40 disabled:bg-gray-700">BUY 90</button>
+                </div>
+              )}
+              {(() => { const kit = equippedForStage(loadSandboxDev().equipped || [], c.cartParts); return (<><p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Nightmare Town kit</p><p className="text-sm">{kit.length ? CUSTOM_PARTS.filter((p) => kit.includes(p.id)).map((p) => p.name).join(' • ') : 'none equipped — fit parts in CART WORKS in the tavern'}</p></>); })()}
               <p className="text-[11px] text-gray-400 uppercase font-bold pt-2">Abilities</p>
               {c.abilities.length ? c.abilities.map((id) => <p key={id} className="text-sm"><b className="text-[#00f3ff]">{ABILITIES[id].label}</b> — {ABILITIES[id].desc}</p>) : <p className="text-sm text-gray-400">none yet</p>}
             </div>
@@ -1542,13 +1724,15 @@ export default function App() {
 
       {screen === 'results' && result && (
         <div className="relative z-10 flex flex-col items-center justify-between h-full px-6 pt-12 pb-36 max-w-md mx-auto" style={{ background: `radial-gradient(120% 70% at 50% 0%, ${cfg.primaryHex}55, transparent 55%), radial-gradient(100% 60% at 50% 110%, ${cfg.secondaryHex}40, transparent 60%), #05020a` }}>
+          {/* BUILD 0.12 — pink ✕ (playtest §7): dev-panel entry. */}
+          {dev.enabled && <div className="absolute top-4 right-4 z-30"><DevX /></div>}
           <div className="text-center space-y-2 mt-6">
             {result.won ? <Award className="w-12 h-12 text-[#00f3ff] mx-auto" /> : <Skull className="w-12 h-12 text-[#ff0055] mx-auto" />}
             <p className="text-xs font-bold text-[#ff007f] tracking-widest uppercase">{result.won ? `MIRROR ${level} CONQUERED` : 'SYSTEMS FAILED'}</p>
             <h2 className="text-3xl font-black">{cfg.name}</h2>
           </div>
           <div className="w-full p-6 rounded-2xl bg-[#110622] border border-[#00f3ff]/30 space-y-4">
-            {[['Final Run Score', result.score.toLocaleString(), 'text-[#00f3ff]'], ['Nightmares Shattered', result.kills, 'text-white'], ['Weapon Accuracy', acc + '%', 'text-[#ff007f]']].map(([l, v, c]) => (
+            {[['Chaos Coins Earned', (result.coins ?? 0).toLocaleString(), 'text-[#00f3ff]'], ['Nightmares Shattered', result.kills, 'text-white'], ['Weapon Accuracy', acc + '%', 'text-[#ff007f]']].map(([l, v, c]) => (
               <div key={l} className="flex justify-between items-center border-b border-white/10 pb-3 last:border-0 last:pb-0"><span className="text-sm text-gray-400">{l}</span><span className={`text-xl font-mono font-black ${c}`}>{v}</span></div>
             ))}
           </div>
@@ -1570,7 +1754,7 @@ export default function App() {
         <div className="absolute inset-0 z-10 flex flex-col justify-between p-4 pointer-events-none">
           <div className="flex justify-between items-start gap-2">
             <div className="px-3.5 py-2 rounded-xl bg-[#090314]/85 border border-[#ff2e9a]/40 space-y-1">
-              <p className="text-[10px] font-black tracking-widest text-[#ff2e9a] uppercase">Nightmare Town • Sandbox — dev only</p>
+              <p className="text-[10px] font-black tracking-widest text-[#ff2e9a] uppercase">Nightmare Town • Cart-parts hunt</p>
               <p className="text-2xl font-mono font-black text-white leading-none">{sandboxHud ? `${sandboxHud.speedKmh} km/h` : '— km/h'}</p>
               <p className="text-xs text-[#00f3ff] font-bold">{sandboxHud ? sandboxHud.zone : 'Town Plaza'}</p>
               <p className="text-[11px] text-gray-300">Parts: <b className="text-[#ff2e9a]">{sandboxHud ? sandboxHud.partsFound.length : 0}/8</b>{sandboxHud && sandboxHud.shield ? ` • Shield: ${'●'.repeat(sandboxHud.shield.charges)}${'○'.repeat(Math.max(0, sandboxHud.shield.max - sandboxHud.shield.charges))}` : ''}{sandboxHud && sandboxHud.drifting ? ' • DRIFT!' : ''}{sandboxHud && sandboxHud.boosting ? ' • BOOST!' : ''}</p>
@@ -1578,9 +1762,10 @@ export default function App() {
             </div>
             <div className="flex gap-2 pointer-events-auto hud-interactive">
               {dev.enabled && <button onClick={() => setDevPanelOpen(true)} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-amber-400/50 text-amber-300 text-xs font-bold">⚙ DEV</button>}
-              {/* Settings gear: opens the sandbox pause and is a dev-mode tap
-                  target — 5 fast taps toggles dev mode. */}
-              <button onClick={() => { onSettingsIconTap(); setSandboxPaused(true); sandboxRef.current?.setPaused(true); }} aria-label="Settings" className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
+              {/* BUILD 0.12 — pink ✕ (playtest §7): dev-panel entry. */}
+              {dev.enabled && <DevX />}
+              {/* Settings gear: opens the sandbox pause. */}
+              <button onClick={() => { setSandboxPaused(true); sandboxRef.current?.setPaused(true); }} aria-label="Settings" className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-gray-300 active:scale-95"><SettingsIcon className="w-4 h-4" /></button>
               <button onClick={() => { setSandboxPaused(true); sandboxRef.current?.setPaused(true); }} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">⏸ PAUSE</button>
               <button onClick={exitSandbox} className="px-3 py-2 rounded-xl bg-[#090314]/85 border border-white/20 text-xs font-bold">✕ EXIT</button>
             </div>
@@ -1608,14 +1793,14 @@ export default function App() {
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 px-6">
           <div className="w-full max-w-sm rounded-2xl bg-[#0e051a] border border-[#ff2e9a]/50 p-5 space-y-3">
             <h2 className="text-lg font-black tracking-widest text-center text-[#ff2e9a]">NIGHTMARE TOWN</h2>
-            <p className="text-[11px] text-gray-400 text-center -mt-1">Hidden dev-mode sandbox — nobody else sees this.</p>
+            <p className="text-[11px] text-gray-400 text-center -mt-1">The cart-parts hunt — through the pink door in the tavern.</p>
             <div className="text-sm text-gray-200 space-y-1.5">
               <p><b className="text-white">Drive:</b> WASD / arrows, or the joystick. Space = drift (release for boost). R = reset to the plaza. C = camera.</p>
               <p><b className="text-white">On foot:</b> press F to get out of the cart and walk around town. F again (near the cart) to climb back in. Drag to look around while walking.</p>
               <p><b className="text-white">Coins:</b> Chaos Coin clusters are scattered around town — collect them, they add up. The wishing well takes one coin.</p>
               <p><b className="text-white">Things to do:</b> ring the plaza bell, flip a card at the card shop, make a wish at the well — walk up and press E.</p>
               <p><b className="text-white">Portals:</b> 4 gates — Tavern (amber, south), Next Night (cyan, north), Mirror (silver, east), Real World (white, west). Each goes somewhere real, and each has a way back.</p>
-              <p><b className="text-white">Parts:</b> 8 hidden cart parts to find — they feed the cart builder later.</p>
+              <p><b className="text-white">Parts:</b> 7 hidden cart parts to find — fit them in CART WORKS in the tavern.</p>
             </div>
             <button onClick={dismissSandboxGuide} className="w-full py-3 rounded-2xl bg-[#ff2e9a] text-white font-black tracking-widest">LET'S DRIVE</button>
           </div>
@@ -1631,7 +1816,7 @@ export default function App() {
           </div>
         </div>
       )}
-      {/* Dev-mode toggle feedback (5 fast taps on any settings gear). */}
+      {/* Dev-mode toggle feedback (5 fast taps on the title wordmark). */}
       {devToast && (
         <div className="absolute left-1/2 top-5 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl bg-amber-400 text-black text-xs font-black tracking-wide text-center max-w-[85%] shadow-[0_0_25px_rgba(255,191,0,0.5)]">{devToast}</div>
       )}
@@ -1664,14 +1849,14 @@ export default function App() {
                   <button key={id} onClick={() => { setDevPanelOpen(false); devJumpToLevel(id); }} className="py-2.5 rounded-xl border border-[#00f3ff]/50 bg-[#00f3ff]/10 text-xs font-black">LEVEL {id}</button>
                 ))}
               </div>
-              <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest pt-2">Sandbox — hidden dev world</p>
+              <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest pt-2">Sandbox — Nightmare Town</p>
               <button onClick={() => { setDevPanelOpen(false); enterSandbox(); }} className="w-full py-3 rounded-xl border border-[#ff2e9a]/60 bg-[#ff2e9a]/15 text-sm font-black tracking-widest">🏁 SANDBOX — NIGHTMARE TOWN</button>
-              <p className="text-[10px] text-gray-500">Free-roam driving, 4 portals to real places, 8 hidden cart parts. Dev mode only — nobody else sees it. Found parts are fitted in the Dream Central cart builder (CART WORKS button, quest hub).</p>
+              <p className="text-[10px] text-gray-500">Free-roam driving, 4 portals to real places, 7 hidden cart parts. Players reach it through the pink tavern door; this is the dev shortcut in. Found parts are fitted in the Dream Central cart builder (CART WORKS button, quest hub).</p>
               <div className="grid grid-cols-2 gap-2">
                 <button disabled={screen !== 'sandbox'} onClick={() => sandboxRef.current?.testShieldHit()} className="py-2.5 rounded-xl border border-[#ff007f]/50 bg-[#ff007f]/10 text-[11px] font-black disabled:opacity-40">🛡 TEST SHIELD HIT</button>
                 <button onClick={() => { const sb = sandboxRef.current; if (sb) sb.clearParts(); else { try { localStorage.setItem('dreamworld-sandbox-dev-v1', JSON.stringify({ parts: [], equipped: [], coins: [], wishes: 0, guideDismissed: false })); } catch { /* ignore */ } } }} className="py-2.5 rounded-xl border border-white/20 bg-white/5 text-[11px] font-black">CLEAR SANDBOX PARTS</button>
               </div>
-              <p className="text-[10px] text-gray-500">Test hit fires one hit at the cart (also key T in the sandbox) — watch the shield absorb it. Shield: 1 charge, 8s recharge; with the Shield Booster part, 2 charges, 4s each. Clear parts resets the 8-part hunt (0/8) without touching the main save.</p>
+              <p className="text-[10px] text-gray-500">Test hit fires one hit at the cart (also key T in the sandbox) — watch the shield absorb it. Shield: 1 charge, 8s recharge; with the Shield Booster part, 2 charges, 4s each. Clear parts resets the 7-part hunt (0/7) without touching the main save.</p>
             </div>
             <div className="space-y-2">
               <p className="text-[11px] font-extrabold text-gray-400 uppercase tracking-widest">Flow</p>

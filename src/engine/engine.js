@@ -11,7 +11,7 @@ import { BEHAVIORS, registerBehavior } from './behaviors.js';
 import { Narrator } from './narrator.js';
 import { ABILITIES, registerAbility } from './abilities.js';
 import { buildCartParts } from './cart.js';
-import { railSpeedMult, railRampRate, railBank, railLanternDurationMs } from './cartCustom.js';
+import { railSpeedMult, railRampRate, railBank, railShieldCharges } from './cartCustom.js';
 import { TRACKS, registerTrack } from './tracks.js';
 import { SHOTS, PROJECTILES, registerShot, registerProjectile } from './shots.js';
 import { PostFX } from './postfx.js';
@@ -19,10 +19,13 @@ import { applyDifficultyToConfig } from './difficulty.js';
 
 // Enemy roles (ring color on each enemy tells you its role)
 export const ARCH={
-  shooter:{shot:'single',hp:1,cd:5.5,dmg:8,col:0xff3366,score:200,r:3.2,mass:2,drag:3},
-  diver:{hp:0.5,cd:99,dmg:12,col:0xff8800,score:150,r:2.6,mass:1,drag:1.6},
-  sniper:{shot:'single',hp:1,cd:7.5,dmg:14,col:0xffee00,score:300,r:3.2,mass:2,drag:3},
-  tank:{shot:'spread3',hp:2.6,cd:6.5,dmg:8,col:0x33ff66,score:450,r:4.4,mass:5,drag:4}
+  // BUILD 0.12 — Chaos Coins (design §3.1): kills pay COINS, not score.
+  // shooter 1, diver 1, sniper 2, tank 3 (x combo, capped at 4x), boss 20.
+  // The HUD already labels this number CHAOS. There is no separate score.
+  shooter:{shot:'single',hp:1,cd:5.5,dmg:8,col:0xff3366,coins:1,r:3.2,mass:2,drag:3},
+  diver:{hp:0.5,cd:99,dmg:12,col:0xff8800,coins:1,r:2.6,mass:1,drag:1.6},
+  sniper:{shot:'single',hp:1,cd:6.0,dmg:14,col:0xffee00,coins:2,r:3.2,mass:2,drag:3}, // BUILD 0.12 (playtest §1.3): cd 7.5 -> 6.0s
+  tank:{shot:'spread3',hp:2.6,cd:6.5,dmg:8,col:0x33ff66,coins:3,r:4.4,mass:5,drag:4}
 };
 // Weapon tier per world: more barrels, damage, splash, piercing, homing
 export const WEAPONS={
@@ -43,7 +46,7 @@ const TRACK={kind:'spiral',radius:45,wobble:18,hills:11,height:8,freq:null,rise:
  * playerHealth is 100 and regen is a slow 0.5 HP/s trickle, so health climbs
  * back up over a ride instead of only dropping (the Self-Repair upgrade lifts
  * regen to 0.6). No regen means level 1 is unfinishable for most players. */
-const RULES={playerHealth:100,damageScale:1,regen:0.5,comboMax:8,comboDecay:6,comboScoring:true,difficultyScoring:true,empOnKill:18,empRegen:5,orbShotScore:100,finishAt:0.985,healOnKill:{tank:12},score:{},scoring:null};
+const RULES={playerHealth:100,damageScale:1,regen:0.5,comboMax:8,comboDecay:6,comboScoring:true,empOnKill:18,empRegen:5,orbShotCoins:0,finishAt:0.985,healOnKill:{tank:12},coins:{},scoring:null};
 /** Boss arena rules. */
 const BOSS={enabled:true,at:0.9,stallAt:0.87,stallSpeed:0.04,hpBase:22,hpPerDifficulty:6,shot:'boss'};
 const AMBUSHES=[{a:0.22,b:0.30},{a:0.42,b:0.49},{a:0.64,b:0.70}];
@@ -62,8 +65,8 @@ export function resolveConfig(c={}){
     primaryColor,secondaryColor,primaryHex:c.primaryHex||hex(primaryColor),secondaryHex:c.secondaryHex||hex(secondaryColor),
     fogColor:c.fogColor??0x05010d,baseSpeed:c.baseSpeed??0.0065,enemies,archetypes,
     weapon:{...(WEAPONS[Math.min(4,Math.max(1,difficulty))]),...(c.weapon||{})},
-    tuning:{...TUNING,...(QUALITY[c.quality]||QUALITY.high),...(c.tuning||{})},track:{...TRACK,...(c.track||{})},abilities:c.abilities||[],cartParts:c.cartParts||[],sandboxParts:c.sandboxParts||[],rules:{...RULES,...(c.rules||{}),healOnKill:{...RULES.healOnKill,...((c.rules||{}).healOnKill||{})},score:{...RULES.score,...((c.rules||{}).score||{})}},bossRules:{...BOSS,...(c.bossRules||{})},ambushes:c.ambushes||AMBUSHES,unlock:c.unlock||[0,0.2,0.38,0.58],
-    settings:c.settings||{invertX:true,invertY:true,sensitivity:1,assist:0.4,muted:false,controlMode:'cinematic',autoFire:true,warnings:true}};
+    tuning:{...TUNING,...(QUALITY[c.quality]||QUALITY.high),...(c.tuning||{})},track:{...TRACK,...(c.track||{})},abilities:c.abilities||[],cartParts:c.cartParts||[],sandboxParts:c.sandboxParts||[],rules:{...RULES,...(c.rules||{}),healOnKill:{...RULES.healOnKill,...((c.rules||{}).healOnKill||{})},coins:{...RULES.coins,...((c.rules||{}).coins||{})}},bossRules:{...BOSS,...(c.bossRules||{})},ambushes:c.ambushes||AMBUSHES,unlock:c.unlock||[0,0.30,0.55,0.72],
+    settings:c.settings||{invertX:true,invertY:true,sensitivity:1,assist:0.4,muted:false,controlMode:'cinematic',warnings:true}};
   // Difficulty mode (Easy / Medium / Hard — see difficulty.js): scales enemy
   // count / HP / damage / fire rate / orb speed / engage range and the damage
   // the player takes. Medium is the baseline (all multipliers 1.0).
@@ -73,12 +76,12 @@ export function resolveConfig(c={}){
 
 export class Omni3DEngine {
   constructor(container,config,callbacks={}){
-    this.container=container; this.cfg=resolveConfig(config); this.cb=callbacks; this.listeners={}; this.speedScale=1; this.shieldUntil=0; this.abilityState={}; this.paused=false; this.timeScale=1; this.plugins=[];
+    this.container=container; this.cfg=resolveConfig(config); this.cb=callbacks; this.listeners={}; this.speedScale=1; this.shieldUntil=0; this.boostUntil=0; this.abilityState={}; this.paused=false; this.timeScale=1; this.plugins=[];
     // Dev mode (testing only — see devmode.js): god / auto-play. Inert unless set.
     this.dev={god:false,autoPlay:false,noAttack:false,...(config.dev||{})}; this._devBossDps=0;
     this.audio=new SpatialAudioEngine(); this.clock=new THREE.Clock(); this.physics=new PhysicsWorld3D({gravity:-22,groundY:-15});
     this.recoilVel=new THREE.Vector3(); this.recoilPos=new THREE.Vector3();
-    this.score=0; this.combo=1; this.maxHealth=this.cfg.rules.playerHealth; this.health=this.maxHealth; this.empCharge=100; this.kills=0; this.shotsFired=0; this.shotsHit=0; this.fps=60;
+    this.coins=0; this.combo=1; this.maxHealth=this.cfg.rules.playerHealth; this.health=this.maxHealth; this.empCharge=100; this.kills=0; this.shotsFired=0; this.shotsHit=0; this.fps=60;
     this.enemies=[]; this.hazards=[]; this.projectiles=[]; this.enemyOrbs=[]; this.shockwaves=[];
     // Boss outro + level intro cinematic state (see _updateCinematic).
     // outro: null until the boss dies; intro runs for the first ~3s of a level.
@@ -99,7 +102,9 @@ export class Omni3DEngine {
     // Darkness: only the ~15u bubble around the cart is clearly visible; the
     // world fades to near-black beyond it. Linear fog gives a clean cutoff
     // (FogExp2 can't — its falloff is too gentle to fully hide distant
-    // enemies). The lantern lifts the fog entirely (see setLanternFog).
+    // enemies). The neon underglow lifts the fog partway while it is ON
+    // (see _seeRange / _neonLevel); there is no lantern (scrapped Dec 6,
+    // removed entirely in 0.12 — the neon IS the lantern).
     this.scene.fog=new THREE.Fog(this.cfg.fogColor,this.cfg.tuning.fogNear,this.cfg.tuning.fogFar);
     this.camera=new THREE.PerspectiveCamera(74,window.innerWidth/window.innerHeight,0.1,800);
     this.renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
@@ -119,13 +124,6 @@ export class Omni3DEngine {
     this.fx=new PostFX(this.renderer,this.scene,this.camera,{shadowLight:sun,managePixelRatio:false});
     this.vfx=new InstancedParticleSystem(this.scene,this.cfg.tuning.particles);
   }
-  /** Lantern: lights the whole world (lifts the darkness fog) while active. */
-  setLanternFog(on){
-    const fog=this.scene&&this.scene.fog; if(!fog) return;
-    if(on){ fog.near=0; fog.far=100000; }
-    else { fog.near=this.cfg.tuning.fogNear; fog.far=this.cfg.tuning.fogFar; }
-  }
-
   _buildWorld(){
     const TR=this.cfg.track; let pts, closed=true;
     if(this.cfg.trackPoints){ pts=this.cfg.trackPoints.map(p=>p.clone?p.clone():new THREE.Vector3(p[0],p[1],p[2])); closed=this.cfg.trackClosed!==false; }
@@ -146,10 +144,11 @@ export class Omni3DEngine {
     // key only): Turbo/Underglow/Spoiler raise the rail top speed, Exhaust
     // Tips quicken the speed ramp, Racing Tires/Chrome Rims sharpen the
     // banking into turns. No parts equipped = the plain cart (mult 1).
-    // BUILD 0.06 — the story Neon Underglow (cfg.storyUnderglow, lit in
-    // the Neon Void) grants the same +8% as the sandbox part, applied once
-    // (see railSpeedMult) so the two never stack.
-    this.locomotion.baseRailSpeed=this.cfg.baseSpeed*railSpeedMult(this.cfg.sandboxParts,!!this.cfg.storyUnderglow);
+    // BUILD 0.12 — the catalog Neon Underglow (bought with Chaos Coins)
+    // grants the same +8% as the sandbox part, but ONLY while it is
+    // owned AND switched on (cfg.underglowOwned && cfg.underglowOn),
+    // applied once (see railSpeedMult) so the two never stack.
+    this.locomotion.baseRailSpeed=this.cfg.baseSpeed*railSpeedMult(this.cfg.sandboxParts,!!(this.cfg.underglowOwned&&this.cfg.underglowOn));
     this.locomotion.rampRate=railRampRate(this.cfg.sandboxParts);
     const bk=railBank(this.cfg.sandboxParts); this.locomotion.bankRate=bk.rate; this.locomotion.bankMax=bk.max;
     this.cockpit=new THREE.Group();
@@ -177,7 +176,7 @@ export class Omni3DEngine {
   // above the locomotion point (rail tube top) — see _updateCinematic.
   _buildThirdPersonRig(){
     const rig=new THREE.Group();
-    rig.add(buildCartParts(this.cfg.cartParts||[],this.cfg.primaryColor,this.cfg.secondaryColor,{baseCart:true,sandboxParts:this.cfg.sandboxParts||[],storyUnderglow:!!this.cfg.storyUnderglow}));
+    rig.add(buildCartParts(this.cfg.cartParts||[],this.cfg.primaryColor,this.cfg.secondaryColor,{baseCart:true,sandboxParts:this.cfg.sandboxParts||[],underglowOwned:!!this.cfg.underglowOwned,underglowOn:!!this.cfg.underglowOn}));
     rig.add(this._buildChibiEgo());
     const lamp=new THREE.PointLight(0xff007f,5,14,1); lamp.position.set(0,1,1); rig.add(lamp);
     rig.visible=false; this.scene.add(rig); this.tpRig=rig;
@@ -331,8 +330,9 @@ export class Omni3DEngine {
     // Hood: the SAME cart Ego builds in the hub, seen from the driver's seat.
     // It evolves with this.cfg.cartParts (fixed per night): 0-1 parts it is the
     // crappy wooden-plank front; frame lays a clean deck + neon rails over it;
-    // wheels add steel + pink neon hub rings; lantern hangs a caged lantern on
-    // the front; brake/engine/polish add their own small touches. Layout (panel,
+    // wheels add steel + pink neon hub rings; brake/engine/polish add
+    // their own small touches. (The lantern used to hang here — removed
+    // in 0.12; the neon IS the lantern.) Layout (panel,
     // rivets, pink X, twin headlamps, bumper, struts) is unchanged.
     // Pulled slightly back/down vs before so less of it sits in frame at level start.
     const parts=this.cfg.cartParts||[]; const has=(p)=>parts.includes(p);
@@ -402,16 +402,6 @@ export class Omni3DEngine {
         const hubCap=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.02,10),steel);
         hubCap.rotation.x=Math.PI/2; hubCap.position.set(s*0.82,-0.06,0.055); hood.add(hubCap);
       }
-    }
-    if(has('lantern')){
-      // Lantern: a small caged lantern mounted on the front, above the trim.
-      const lant=new THREE.Group(); lant.position.set(0,0.30,0.03);
-      const lbox=new THREE.Mesh(new THREE.BoxGeometry(0.13,0.13,0.13),new THREE.MeshStandardMaterial({color:0x15081f,metalness:0.8,roughness:0.4}));
-      lant.add(lbox);
-      const bulb=new THREE.Mesh(new THREE.SphereGeometry(0.055,10,8),pinkMid); bulb.position.z=-0.02; lant.add(bulb);
-      for(let i=0;i<4;i++){ const a=(i/4)*Math.PI*2; const bar=new THREE.Mesh(new THREE.CylinderGeometry(0.008,0.008,0.16,6),steel); bar.position.set(Math.cos(a)*0.075,0,-0.02+Math.sin(a)*0.075); lant.add(bar); }
-      const cap=new THREE.Mesh(new THREE.ConeGeometry(0.07,0.06,8),steel); cap.position.y=0.09; lant.add(cap);
-      hood.add(lant);
     }
     if(has('brake')){
       // Brake: a small lever on the right wing with a pink grip tip.
@@ -549,7 +539,7 @@ export class Omni3DEngine {
   // FORWARD (-Z, the throw direction) — no wind-back, no upward arc — a quick
   // ~0.16s punch and return, then hides again. The X leaves the hand at the
   // release (p=0.65). A new throw mid-dart restarts the dart cleanly (throwT
-  // is reset by fireBallisticWeapon), so rapid auto-fire (~0.26s cadence) works.
+  // is reset by fireBallisticWeapon), so rapid tap-fire (weapon cooldown ~0.16s) works.
   // GLOW RAMP: cockpit neon emissive + hand studio lights ramp 35% -> 100%
   // over the first ~3s of the level so the opening is not washed out.
   _updateHands(dt){
@@ -739,7 +729,7 @@ export class Omni3DEngine {
         tg.position.copy(pt); tg.lookAt(pt.clone().add(tan));
         this.scene.add(tg); this.crackTowers.push(tg);
         // Shootable crack core: bright pink octahedron just outside the entry
-        // face. Registered as a hazard so tap-fire, auto-fire and projectiles
+        // face. Registered as a hazard so tap-fire and projectiles
         // all target it; hits worsen the cracks until the tunnel opens.
         const hz=new THREE.Mesh(new THREE.OctahedronGeometry(2.2,0),new THREE.MeshStandardMaterial({color:0xff007f,emissive:0xff007f,emissiveIntensity:1.2}));
         hz.position.copy(pt).addScaledVector(tan,-3.1); hz.userData={alive:true,radius:2.6,t,crackTower:tg}; hz.visible=false;
@@ -758,7 +748,7 @@ export class Omni3DEngine {
     if(st.hits<3){
       // Show the next crack layer on both faces: the damage visibly spreads.
       for(const f of st.crackFaces){ const L=f.userData.layers; if(L[st.hits]) L[st.hits].visible=true; }
-      this.score+=100; this._emitHud();
+      this._emitHud();
       return false;
     }
     this._openCrackTunnel(tg);
@@ -774,7 +764,7 @@ export class Omni3DEngine {
     this.vfx.emitBurst(tg.position,this.cfg.primaryColor,40,34);
     this._spawnShockwave(tg.position,0xff007f,18);
     this.audio.playSpatialExplosion(tg.position,1.4);
-    this.score+=500; this.kills++; this.combo=Math.min(this.cfg.rules.comboMax,this.combo+1);
+    this.kills++; this.combo=Math.min(this.cfg.rules.comboMax,this.combo+1);
     this._emitHud();
   }
   // Dormant look-alikes: same silhouettes, dim and motionless, harmless. Only the live ones move and track you.
@@ -782,7 +772,9 @@ export class Omni3DEngine {
     this.decoys=[]; const up=new THREE.Vector3(0,1,0);
     for(let i=0;i<this.cfg.tuning.decoys;i++){
       const t=0.04+Math.random()*0.84, def=defs.grunts[Math.floor(Math.random()*defs.grunts.length)], m=def.build(this.cfg.primaryColor,this.cfg.secondaryColor);
-      m.traverse(o=>{ if(o.material&&o.material.emissiveIntensity!=null){ o.material.emissiveIntensity*=0.3; } });
+      // BUILD 0.12 — decoys stay dim: dim emissive as before, and kill the
+      // Phantom's glow light (decoys are set dressing, not targets).
+      m.traverse(o=>{ if(o.isLight&&o.userData.phantomLight){ o.intensity=0; } else if(o.material&&o.material.emissiveIntensity!=null){ o.material.emissiveIntensity*=0.3; } });
       const pt=this.railCurve.getPointAt(t), tan=this.railCurve.getTangentAt(t).normalize(), right=new THREE.Vector3().crossVectors(tan,up).normalize();
       m.position.copy(pt).addScaledVector(right,(Math.random()<0.5?-1:1)*(7+Math.random()*14)).addScaledVector(tan,Math.random()*10).add(new THREE.Vector3(0,2+Math.random()*8,0));
       m.rotation.set(Math.random()*0.6,Math.random()*Math.PI*2,Math.random()*0.6); this.scene.add(m); this.decoys.push(m);
@@ -799,7 +791,7 @@ export class Omni3DEngine {
     return pt.clone().addScaledVector(right,16).add(new THREE.Vector3(0,8,0));
   }
   _createEnemy(def,isBoss){
-    const id=this.cfg.difficulty, kind=isBoss?'boss':def.kind, A=isBoss?{hp:1,col:0xff0055,score:2500,r:6.4,mass:12,drag:3,dmg:8,cd:3.2,...(this.cfg.bossArchetype||{})}:this.cfg.archetypes[kind];
+    const id=this.cfg.difficulty, kind=isBoss?'boss':def.kind, A=isBoss?{hp:1,col:0xff0055,coins:20,r:6.4,mass:12,drag:3,dmg:8,cd:3.2,...(this.cfg.bossArchetype||{})}:this.cfg.archetypes[kind];
     const group=new THREE.Group(), model=def.build(this.cfg.primaryColor,this.cfg.secondaryColor);
     if(isBoss) model.scale.setScalar(1.3); else if(kind==='tank') model.scale.setScalar(1.25);
     const R=A.r;
@@ -812,23 +804,66 @@ export class Omni3DEngine {
     const maxHp=isBoss?(this.cfg.bossRules.hpBase+id*this.cfg.bossRules.hpPerDifficulty):Math.max(1,Math.round((2+id)*A.hp));
     const body=this.physics.addBody(new PhysicsBody3D(group,{mass:A.mass,radius:R*0.85,useGravity:false,drag:A.drag,restitution:0.6,maxSpeed:isBoss?30:45}));
     group.userData={core:model,ring,hpBg,hpFill,body,isBoss,kind,name:def.name,face:!!def.face,health:maxHp,maxHealth:maxHp,alive:true,
-      cooldown:(2.5+Math.random()*3.5)*this.cfg.tuning.enemyFireScale,orbitAngle:Math.random()*Math.PI*2,hitR:R,score:A.score,dmg:A.dmg,cd:A.cd,diving:false,shot:isBoss?this.cfg.bossRules.shot:(A.shot||'single')};
+      cooldown:(1.0+Math.random()*1.5)*this.cfg.tuning.enemyFireScale,orbitAngle:Math.random()*Math.PI*2,hitR:R,coins:A.coins,dmg:A.dmg,cd:A.cd,diving:false,shot:isBoss?this.cfg.bossRules.shot:(A.shot||'single')}; // BUILD 0.12 (playtest §1.3): initial cooldown (1.0+rand×1.5)×fireScale (was 2.5+rand×3.5) — first shot lands ~1–2.5s after wake
     return group;
   }
-  /** Encounter plan: config.encounters = function(engine,cfg)->[{t,slot,side}], or an array [{at,count|units:[slot|name],spread,side}], or generated waves (tuning.waveSize, config.unlock). */
+  /** Encounter plan: config.encounters = function(engine,cfg)->[{t,slot,side}], or an array [{at,count|units:[slot|name],spread,side}], or generated waves (tuning.enemyCount, config.unlock).
+   * BUILD 0.12 — generated waves escalate in three phases, same format on
+   * every world. Phase 1 = base grunt only. Phase 2 = second grunt joins at
+   * higher quantity and slightly more power, with the occasional base mixed
+   * in. Phase 3 = third grunt joins at even higher quantity and more power
+   * again, with occasional base + second mixed in. The 4th grunt (tank or
+   * variant) appears rarely in phase 3 after its unlock. Wave size grows per
+   * phase (3 -> 4 -> 5) and cluster spacing tightens, so the level gets
+   * denser and harder as you ride. Phase boundaries come from the world's
+   * unlock thresholds: unlock[1] = phase 2 start, unlock[2] = phase 3 start,
+   * unlock[3] = rare heavy start. `power` scales the enemy's HP and damage.
+   * Slot rolls are deterministic (seeded by index) so the plan is stable
+   * from run to run. Waves are one side at a time (alternating per wave,
+   * staggered along the track) — never a left/right wall at the same
+   * position (playtest §1.2, Dec 10). */
   _encounters(){
-    const c=this.cfg, G=c.enemies.grunts, N=c.tuning.enemyCount, size=Math.max(1,c.tuning.waveSize), E=Math.ceil(N/size), out=[];
+    const c=this.cfg, G=c.enemies.grunts, N=c.tuning.enemyCount, size=Math.max(1,c.tuning.waveSize), out=[];
     if(typeof c.encounters==='function') return c.encounters(this,c);
     if(Array.isArray(c.encounters)){
       c.encounters.forEach(en=>{ const units=en.units||Array.from({length:en.count||size},(_,k)=>k%G.length);
         units.forEach((u,k)=>out.push({t:en.at+(k-(units.length-1)/2)*(en.spread??0.006),slot:typeof u==='number'?u:Math.max(0,G.findIndex(g=>g.name===u)),side:en.side??(k%2?1:-1)})); });
       return out;
     }
-    for(let i=0;i<N;i++){
-      const cl=Math.floor(i/size), w=i%size, tc=0.06+((cl+0.5)/E)*0.77, t=tc+(w-(size-1)/2)*0.006;
-      let pool=1; for(let k=0;k<G.length;k++) if(t>=(c.unlock[k]??1)) pool=k+1;
-      let slot=i%pool; if(pool>1&&w===size-1) slot=pool-1;
-      out.push({t,slot,side:w%2?1:-1});
+    const u1=c.unlock[1]??0.30, u2=c.unlock[2]??0.55, u3=c.unlock[3]??0.72;
+    const t0=0.06, t1=0.83, span=t1-t0, clusters=Math.max(6,Math.ceil(N/4));
+    const phaseAt=(t)=> t<u1?1: t<u2?2:3;
+    const roll=(n)=>{ const x=Math.sin(n*127.1+311.7)*43758.5453; return x-Math.floor(x); };
+    let t=t0, i=0, wi=0;
+    while(t<t1&&i<N){
+      const ph=phaseAt(t), wsize=ph===1?3:ph===2?4:5, count=Math.min(wsize,N-i);
+      // BUILD 0.12 (playtest §1.2): one side at a time — a wave is all on
+      // ONE side (alternating per wave), staggered along the track, never
+      // a left/right wall at the same track position. The player always
+      // knows which way to look.
+      const wside = wi % 2 === 0 ? -1 : 1;
+      // Fixed composition per wave (positions vary by one wave roll): phase 1
+      // all base; phase 2 = 3 second-type + 1 base; phase 3 = 3 third-type +
+      // 1 second-type + 1 base. The new type is always the clear majority,
+      // with the earlier types still mixed in occasionally.
+      const wr=roll(i*7+ph*101);
+      const cardSlot=ph===1?-1:Math.floor(wr*count);
+      let cheshSlot=-1;
+      if(ph===3){ cheshSlot=Math.floor(((wr*7)%1)*count); if(cheshSlot===cardSlot) cheshSlot=(cheshSlot+1)%count; }
+      for(let w=0;w<count;w++){
+        const tt=t+(w-(count-1)/2)*0.012, r=roll(i*7+w*13+ph*101);
+        let slot;
+        if(ph===1) slot=0;
+        else if(ph===2) slot=(w===cardSlot)?0:1;
+        else if(t>=u3&&r>=0.97&&G.length>3) slot=3; // rare variant, after unlock[3]
+        else if(w===cardSlot) slot=0;
+        else if(w===cheshSlot) slot=1;
+        else slot=2;
+        slot=Math.min(slot,G.length-1);
+        out.push({t:tt,slot,side:wside,power:ph===1?1:ph===2?1.15:1.3});
+      }
+      i+=count; wi++;
+      t+=span/clusters*(ph===1?1.15:ph===2?1:0.9);
     }
     return out;
   }
@@ -837,7 +872,16 @@ export class Omni3DEngine {
     this._encounters().forEach((E,i)=>{
       const en=this._createEnemy(defs.grunts[Math.min(defs.grunts.length-1,E.slot)],false), u=en.userData, t=Math.min(0.97,Math.max(0.02,E.t));
       const pt=this.railCurve.getPointAt(t), tan=this.railCurve.getTangentAt(t).normalize(), right=new THREE.Vector3().crossVectors(tan,up).normalize();
-      en.position.copy(pt).addScaledVector(right,(E.side||1)*(8+Math.random()*5)).addScaledVector(tan,8+Math.random()*6).add(new THREE.Vector3(0,3+Math.random()*4,0));
+      // BUILD 0.12 — spawn distances FLUCTUATE: lateral 6–18u (was 8–13),
+      // forward 5–22u (was 8–14), height 2–8u (was 3–7), so some enemies
+      // appear near and some far instead of all at the same distance.
+      en.position.copy(pt).addScaledVector(right,(E.side||1)*(6+Math.random()*12)).addScaledVector(tan,5+Math.random()*17).add(new THREE.Vector3(0,2+Math.random()*6,0));
+      // BUILD 0.12 — wave power: later-phase enemies are slightly stronger.
+      // BUILD 0.12 — wake lead jitters per enemy (0.6x–1.5x) so the distance
+      // at which each enemy appears also fluctuates.
+      const pw=E.power||1;
+      if(pw!==1){ u.maxHealth=Math.max(1,Math.round(u.maxHealth*pw)); u.health=u.maxHealth; u.dmg=Math.round(u.dmg*pw*10)/10; u.cd=Math.round(u.cd/pw*100)/100; }
+      u.wakeLead=this.cfg.tuning.wakeLead*(0.6+Math.random()*0.9);
       u.anchorPos=en.position.clone(); u.t=t; u.active=false; u.spawnAge=0; en.visible=false; this.physics.removeBody(u.body);
       this.scene.add(en); this.enemies.push(en);
       if(he>0&&i%he===he-1){
@@ -875,12 +919,13 @@ export class Omni3DEngine {
       if(!this.isPointerDown) return; this.isPointerDown=false;
       const dx=e.clientX-this.downInfo.x, dy=e.clientY-this.downInfo.y, dist=Math.hypot(dx,dy), dt=performance.now()-this.downInfo.time;
       if(this._scheme().swipeEMP&&dy<-90&&dt<280&&Math.abs(dx)<85){ this.triggerEMP(); return; }
-      if(dist<18){                                         // tap = fire right there
+      if(dist<18){                                         // tap = fire right there (BUILD 0.12: only at what you can see — the darkness see-range)
         this.raycaster.setFromCamera(new THREE.Vector2((e.clientX/window.innerWidth)*2-1,-(e.clientY/window.innerHeight)*2+1),this.camera);
         const targets=[...this.enemyOrbs,...this.hazards.filter(h=>h.userData.alive&&h.visible),...this.enemies.filter(en=>en.userData.alive&&en.userData.active)];
         const hits=this.raycaster.intersectObjects(targets,true);
-        if(hits.length>0) this.fireBallisticWeapon(hits[0].point);
-        else { const p=new THREE.Vector3(); this.raycaster.ray.at(55,p); this.fireBallisticWeapon(p); }
+        const see=this._seeRange();
+        if(hits.length>0&&hits[0].point.distanceTo(this.camera.position)<=see) this.fireBallisticWeapon(hits[0].point);
+        else { const p=new THREE.Vector3(); this.raycaster.ray.at(Math.min(55,see),p); this.fireBallisticWeapon(p); }
       }
     };
     window.addEventListener('pointerdown',this._onDown); window.addEventListener('pointermove',this._onMove); window.addEventListener('pointerup',this._onUp);
@@ -888,7 +933,7 @@ export class Omni3DEngine {
     this._onKey=(e)=>{
       const s=sens(), L=this.locomotion, k=e.key.toLowerCase(), down=e.type==='keydown', R=this._scheme().reticle(this);
       if(k.startsWith('arrow')&&this._scheme().onKey&&this._scheme().onKey(this,k,down,e)){ e.preventDefault(); }
-      else if((k===' '||k==='enter')&&down){ this.raycaster.setFromCamera(new THREE.Vector2(R.x,R.y),this.camera); const p=new THREE.Vector3(); this.raycaster.ray.at(55,p); this.fireBallisticWeapon(p); e.preventDefault(); }
+      else if((k===' '||k==='enter')&&down){ this.raycaster.setFromCamera(new THREE.Vector2(R.x,R.y),this.camera); const p=new THREE.Vector3(); this.raycaster.ray.at(Math.min(55,this._seeRange()),p); this.fireBallisticWeapon(p); e.preventDefault(); }
       else if(k==='e'&&down) this.triggerEMP(); else if(k==='r'&&down) this.turnAround();
       else if(['w','a','s','d'].includes(k)){ const m=L.moveInput; if(k==='w') m.forward=down?1:(m.forward>0?0:m.forward); if(k==='s') m.forward=down?-1:(m.forward<0?0:m.forward); if(k==='d') m.strafe=down?1:(m.strafe>0?0:m.strafe); if(k==='a') m.strafe=down?-1:(m.strafe<0?0:m.strafe); }
       else if(k==='p'&&down) (this.paused?this.resume():this.pause());
@@ -915,10 +960,13 @@ export class Omni3DEngine {
     if(this.handWeapon) this.handWeapon.visible=false;
     const spawn=new THREE.Vector3(); this.handR.getWorldPosition(spawn); // projectile leaves from the hand
     const base=pending.target.clone().sub(spawn).normalize(), up=this._camUp();
+    // BUILD 0.12 — darkness: a shot dies just past its target so it cannot
+    // hit something hiding beyond the see-range in the dark.
+    const ttl=Math.min(1.4,(pending.target.distanceTo(spawn)+12)/pending.W.speed);
     for(const sp of pending.W.shots){
       const star=(PROJECTILES[pending.W.projectile||'star']||PROJECTILES.star)(this.cfg,pending.tier); star.position.copy(spawn);
       const dir=base.clone().applyAxisAngle(up,sp);
-      star.userData={prevPos:star.position.clone(),vel:dir.multiplyScalar(pending.W.speed),gravityDrop:-2.5,ttl:1.4,damage:pending.W.dmg+(this.overdrive?1:0),splash:pending.W.splash,pierce:pending.W.pierce,homing:pending.W.homing,hitSet:new Set()};
+      star.userData={prevPos:star.position.clone(),vel:dir.multiplyScalar(pending.W.speed),gravityDrop:-2.5,ttl,damage:pending.W.dmg+(this.overdrive?1:0),splash:pending.W.splash,pierce:pending.W.pierce,homing:pending.W.homing,hitSet:new Set()};
       this.scene.add(star); this.projectiles.push(star);
     }
   }
@@ -952,7 +1000,7 @@ export class Omni3DEngine {
     this._spawnShockwave(en.position,this.cfg.primaryColor,u.isBoss?22:9);
     if(!reward) return;
     this.kills++; this.combo=Math.min(this.cfg.rules.comboMax,this.combo+1); this.comboTimer=0;
-    this.score+=this._points(u);
+    this.coins+=this._coinValue(u);
     this.empCharge=Math.min(100,this.empCharge+this.cfg.rules.empOnKill);
     const hk=this.cfg.rules.healOnKill[u.kind]; if(hk) this.health=Math.min(this.maxHealth,this.health+hk);
   }
@@ -1008,8 +1056,9 @@ export class Omni3DEngine {
   setDevNoAttack(on){ this.dev.noAttack=!!on; }
   setDevAutoPlay(on){
     this.dev.autoPlay=!!on;
-    // Auto-play plays the level itself, so it implies god mode + auto-fire.
-    if(on){ this.dev.god=true; this.cfg.settings.autoFire=true; }
+    // Auto-play plays the level itself, so it implies god mode + the dev
+    // auto-fire harness (BUILD 0.12: dev only — players never get auto-fire).
+    if(on){ this.dev.god=true; }
   }
   /** Dev: kill the boss now. Goes through the normal kill path, so the boss
    * outro + results still run. Works even before the boss wakes. */
@@ -1017,9 +1066,9 @@ export class Omni3DEngine {
   /** Dev: end the level now (win or lose) through the normal finish path. */
   devFinish(won){ if(!this.finished) this._finish(!!won); }
   devEnemyCount(){ return this.enemies.reduce((n,e)=>n+(e.userData.alive?1:0),0); }
-  getState(){ const l=this.locomotion; return {score:this.score,combo:this.combo,health:this.health,maxHealth:this.maxHealth,empCharge:Math.floor(this.empCharge),kills:this.kills,shotsFired:this.shotsFired,shotsHit:this.shotsHit,progress:l?l.pathProgress:0,mode:l?l.mode:null,paused:this.paused}; }
+  getState(){ const l=this.locomotion; return {coins:this.coins,combo:this.combo,health:this.health,maxHealth:this.maxHealth,empCharge:Math.floor(this.empCharge),kills:this.kills,shotsFired:this.shotsFired,shotsHit:this.shotsHit,progress:l?l.pathProgress:0,mode:l?l.mode:null,paused:this.paused}; }
   _finish(won){
-    this.finished=true; const s={score:this.score,kills:this.kills,shotsFired:this.shotsFired,shotsHit:this.shotsHit};
+    this.finished=true; const s={coins:this.coins,kills:this.kills,shotsFired:this.shotsFired,shotsHit:this.shotsHit};
     if(won){ if(this.cb.onLevelComplete) this.cb.onLevelComplete(s); this._emit('levelComplete',s); }
     else { if(this.cb.onGameOver) this.cb.onGameOver(s); this._emit('gameOver',s); }
   }
@@ -1054,24 +1103,64 @@ export class Omni3DEngine {
       loc.targetYaw=Math.atan2(-l.x,-l.z)*0.5; loc.targetPitch=THREE.MathUtils.clamp(Math.atan2(l.y,Math.hypot(l.x,l.z))*0.5,-0.5,0.5); // frames it, but leaves it off-centre so YOU still aim
     } else { const t=this.clock.elapsedTime; loc.targetYaw=Math.sin(t*0.27)*0.14; loc.targetPitch=-0.04+Math.sin(t*0.21)*0.05; }
   }
-  /** Fires on its own when the reticle is over an enemy, hazard or incoming shot. */
-  _autoFire(dt){
-    const R=this._scheme().reticle(this), s=this.cfg.settings||{}; this.locked=false;
-    // Dev auto-play forces auto-fire even if the setting is off.
-    if(s.autoFire===false&&!(this.dev&&this.dev.autoPlay)) return;
-    // Darkness: auto-shoot only targets what the player can see. The fog
-    // runs from fogNear (~15u, fully clear) out to fogFar (~30u, fully
-    // black), so enemies emerge from the darkness at the fogFar edge. Auto-
-    // shoot engages at that edge (fogFar), not at fogNear — otherwise the
-    // enemy is visible for ~5u before a shot ever leaves the cart. The
-    // lantern lifts the fog, so auto-shoot works at full range while it burns.
-    const see=this.lantern?1e9:this.cfg.tuning.fogFar;
-    const cam=this.camera, asp=cam.aspect; this._tmp=this._tmp||new THREE.Vector3(); let best=null,bs=1e9;
+  /** BUILD 0.12 — darkness: how far the player can see (and shoot). The fog
+   * runs from fogNear (~15u, fully clear) out to fogFar (~30u, fully black),
+   * so enemies emerge from the darkness at the fogFar edge. The neon IS the
+   * lantern: each neon level pushes the visible range further — the
+   * catalog underglow (owned AND switched on) = +15u; future catalog
+   * neon levels add more via cfg.neonLevel. There is no lantern ability
+   * (scrapped Dec 6, removed entirely in 0.12) — the neon IS the lantern. */
+  _neonLevel(){ return ((this.cfg.underglowOwned&&this.cfg.underglowOn)?1:0)+(this.cfg.neonLevel||0); }
+  _seeRange(){ return this.cfg.tuning.fogFar+this._neonLevel()*15; }
+  /** Toggle the catalog Neon Underglow on/off mid-ride (the NEON chip in
+   * the HUD). Recomputes the rail top speed and the glow visuals live;
+   * the caller persists the toggle to the save. No-op if not owned. */
+  setUnderglowOn(on){
+    if(!this.cfg.underglowOwned) return false;
+    on=!!on; if(!!this.cfg.underglowOn===on) return true;
+    this.cfg.underglowOn=on;
+    this.locomotion.baseRailSpeed=this.cfg.baseSpeed*railSpeedMult(this.cfg.sandboxParts,on);
+    this._applyUnderglowVisuals(); this._emitHud(); return true;
+  }
+  /** Apply the current underglow on/off state to the glow disc + point
+   * light on every cart instance (cockpit + third-person rig). */
+  _applyUnderglowVisuals(){
+    const on=!!(this.cfg.underglowOwned&&this.cfg.underglowOn), cg=this._cartGlow; if(!cg) return;
+    for(const mt of (cg.underglowDisc||[])) mt.opacity=on?0.22:0.1;
+    for(const gl of (cg.underglowLight||[])) gl.visible=on;
+  }
+  /** BUILD 0.12 — reticle lock indicator ONLY (no auto-fire). The reticle
+   * shows a lock when it sits over a VISIBLE enemy (within the darkness
+   * see-range), so the player knows a tap will land. Firing is manual. */
+  _updateReticleLock(){
+    const R=this._scheme().reticle(this), see=this._seeRange();
+    const cam=this.camera, asp=cam.aspect; this._tmp=this._tmp||new THREE.Vector3(); let locked=false;
+    const consider=(o)=>{ if(locked) return; if(o.position.distanceTo(cam.position)>see) return; const p=this._tmp.copy(o.position).project(cam); if(p.z>1) return; if(Math.hypot((p.x-R.x)*asp,p.y-R.y)<0.17) locked=true; };
+    for(const e of this.enemies){ const u=e.userData; if(u.alive&&u.active){ consider(e); if(locked) break; } }
+    if(!locked) for(const h of this.hazards){ if(h.userData.alive&&h.visible){ consider(h); if(locked) break; } }
+    this.locked=locked;
+  }
+  /** BUILD 0.12 — DEV ONLY auto-fire (auto-play test harness). Players never
+   * get automatic fire; this runs solely when dev autoPlay is on so the
+   * level can complete itself in testing. Same targeting the old
+   * auto-fire used, restricted to the darkness see-range. Auto-AIM is part
+   * of the harness too: it steers the reticle onto the nearest visible
+   * enemy first, otherwise the reticle (parked at centre) never sits on a
+   * target and the harness never shoots. */
+  _devAutoFire(){
+    if(!(this.dev&&this.dev.autoPlay)) return;
+    const cam=this.camera, asp=cam.aspect, see=this._seeRange();
+    this._tmp=this._tmp||new THREE.Vector3();
+    // DEV auto-aim: steer the reticle onto the nearest visible enemy.
+    let aim=null, aimD=1e9;
+    for(const e of this.enemies){ const u=e.userData; if(!(u.alive&&u.active)) continue; const d=e.position.distanceTo(cam.position); if(d>see||d>=aimD) continue; const p=this._tmp.copy(e.position).project(cam); if(p.z>1) continue; aim=e; aimD=d; }
+    if(aim){ const p=this._tmp.copy(aim.position).project(cam); this.reticle={x:p.x,y:p.y}; this.reticleInput=performance.now(); }
+    const R=this._scheme().reticle(this);
+    let best=null,bs=1e9;
     const consider=(o,range,bias)=>{ if(o.position.distanceTo(cam.position)>Math.min(range,see)) return; const p=this._tmp.copy(o.position).project(cam); if(p.z>1) return; const d=Math.hypot((p.x-R.x)*asp,p.y-R.y); if(d<0.17&&d/bias<bs){ bs=d/bias; best=o; } };
     this.enemies.forEach(e=>{ const u=e.userData; if(u.alive&&u.active) consider(e,70,1); });
     this.hazards.forEach(h=>{ if(h.userData.alive&&h.visible) consider(h,40,0.9); });
     this.enemyOrbs.forEach(o=>consider(o,38,0.7));
-    this.locked=!!best;
     if(best&&performance.now()-this.lastShot>=Math.max(this.cfg.weapon.cd*1.8,0.26)*(this.overdrive?0.5:1)*1000) this.fireBallisticWeapon(best.position.clone());
   }
   /** Incoming shots / kamikazes heading for you, with their direction (HUD draws edge arrows for off-screen ones). */
@@ -1081,22 +1170,32 @@ export class Omni3DEngine {
     for(const e of this.enemies){ const u=e.userData; if(!(u.alive&&u.active&&u.diving)) continue; const r=this._dirTo(e.position); out.push({dyaw:r.dyaw,dpitch:r.dpitch,on:r.on,dist:Math.round(e.position.distanceTo(cam.position))}); }
     return out.sort((a,b)=>a.dist-b.dist).slice(0,4);
   }
-  _points(u){ // score for a kill (override with rules.scoring)
-    const R=this.cfg.rules, base=R.score[u.isBoss?'boss':u.kind]??u.score; let v=base*(R.comboScoring===false?1:this.combo)*(R.difficultyScoring===false?1:this.cfg.difficulty);
+  _coinValue(u){ // Chaos Coins for a kill (design §3.1): shooter 1, diver 1,
+    // sniper 2, tank 3, boss 20 — x combo, capped at 4x. Difficulty does
+    // NOT scale coins (it scales enemy HP/damage instead). Override with
+    // rules.scoring. Shooting an enemy orb pays 0 (orbShotCoins).
+    const R=this.cfg.rules, base=R.coins[u.isBoss?'boss':u.kind]??u.coins??0; let v=base*(R.comboScoring===false?1:Math.min(this.combo,4));
     if(R.scoring){ const o=R.scoring({kind:u.kind,boss:u.isBoss,base,combo:this.combo,difficulty:this.cfg.difficulty,value:v},this); if(typeof o==='number') v=o; }
     return v;
   }
-  _buildCart(){ const parts=this.cfg.cartParts; if(parts&&parts.length) this.cockpit.add(buildCartParts(parts,this.cfg.primaryColor,this.cfg.secondaryColor,{sandboxParts:this.cfg.sandboxParts||[],storyUnderglow:!!this.cfg.storyUnderglow})); this._collectCartGlow(); }
+  _buildCart(){ const parts=this.cfg.cartParts; if(parts&&parts.length) this.cockpit.add(buildCartParts(parts,this.cfg.primaryColor,this.cfg.secondaryColor,{sandboxParts:this.cfg.sandboxParts||[],underglowOwned:!!this.cfg.underglowOwned,underglowOn:!!this.cfg.underglowOn})); this._collectCartGlow(); }
   /** Collect the cart's ability-glow materials (tagged in cart.js) from the
    * cockpit cart + the third-person rig, so ability state can brighten
    * them: brake-glow rings flare while braking, exhaust tips brighten in
-   * overdrive, shield rings flare when a hit is absorbed. */
+   * overdrive / boost, shield rings flare when a hit is absorbed. Also
+   * collects the boost flames + underglow disc/light (cart.js userData.fx)
+   * so the boost and the underglow toggle can drive them live. */
   _collectCartGlow(){
-    this._cartGlow={brake:[],overdrive:[],shieldRing:[],shieldX:[]};
+    this._cartGlow={brake:[],overdrive:[],shieldRing:[],shieldX:[],flames:[],underglowDisc:[],underglowLight:[]};
     const seen=new Set();
     for(const root of [this.cockpit,this.tpRig]){
       if(!root) continue;
-      root.traverse((o)=>{ if(!o.material) return; const mats=Array.isArray(o.material)?o.material:[o.material];
+      root.traverse((o)=>{
+        const fx=o.userData&&o.userData.fx;
+        if(fx){ for(const f of (fx.flames||[])) if(!seen.has(f)){ seen.add(f); this._cartGlow.flames.push(f); }
+          if(fx.underglowDisc&&!seen.has(fx.underglowDisc)){ seen.add(fx.underglowDisc); this._cartGlow.underglowDisc.push(fx.underglowDisc); }
+          if(fx.underglowLight&&!seen.has(fx.underglowLight)){ seen.add(fx.underglowLight); this._cartGlow.underglowLight.push(fx.underglowLight); } }
+        if(!o.material) return; const mats=Array.isArray(o.material)?o.material:[o.material];
         for(const mt of mats){ if(!mt||!mt.userData||seen.has(mt)) continue;
           if(mt.userData.brakeGlow) this._cartGlow.brake.push(mt);
           if(mt.userData.overdriveGlow) this._cartGlow.overdrive.push(mt);
@@ -1105,25 +1204,32 @@ export class Omni3DEngine {
           if(mt.userData.brakeGlow||mt.userData.overdriveGlow||mt.userData.shieldRing||mt.userData.shieldX) seen.add(mt);
         } });
     }
+    this._applyUnderglowVisuals();
   }
   _updateCartGlow(){
     const now=performance.now(), cg=this._cartGlow; if(!cg) return;
     const brakeSt=this.abilityState.brake, braking=!!(brakeSt&&brakeSt.until&&now<brakeSt.until);
     for(const mt of cg.brake) mt.emissiveIntensity=braking?2.2:0.8;
-    for(const mt of cg.overdrive) mt.emissiveIntensity=this.overdrive?2.6:1.6;
+    // BUILD 0.12 — exhaust tips flare during OVERDRIVE and during the
+    // BOOST (the boost is a sudden burst; the tips + flames sell it).
+    const boosting=now<(this.boostUntil||0);
+    for(const mt of cg.overdrive) mt.emissiveIntensity=(this.overdrive||boosting)?2.6:1.6;
     const flaring=now<(this._shieldFlareUntil||0);
     for(const mt of cg.shieldRing) mt.opacity=flaring?0.95:mt.userData.shieldRingBase;
     // BUILD 0.05 — with the Shield Booster the X idles brighter (2.4, as
     // built in cart.js), not at the plain shield's 1.8.
     const shieldXBase=(this.cfg.sandboxParts||[]).includes('shield')?2.4:1.8;
     for(const mt of cg.shieldX) mt.emissiveIntensity=flaring?3.2:shieldXBase;
+    // BUILD 0.12 — boost flames: invisible at idle (scale 0.001), big and
+    // flickering while the 4-second boost runs.
+    const fs=boosting?(0.9+0.25*Math.sin(now*0.09)+0.15*Math.sin(now*0.031)):0.001;
+    for(const f of (cg.flames||[])) f.scale.setScalar(fs);
   }
   /** Trigger an unlocked ability (see abilities.js). Returns false if locked or cooling down. */
   useAbility(id){
     const A=ABILITIES[id], now=performance.now(); if(!A||!this.cfg.abilities.includes(id)||this.finished) return false;
     const st=this.abilityState[id]||(this.abilityState[id]={readyAt:0,until:0}); if(now<st.readyAt) return false;
-    // BUILD 0.05 — Headlight Orb: the LANTERN burns 10s instead of 6s.
-    const durMs=id==='lantern'?railLanternDurationMs(this.cfg.sandboxParts||[]):A.duration*1000;
+    const durMs=A.duration*1000;
     st.until=now+durMs; st.readyAt=now+A.cooldown*1000; if(A.start) A.start(this); this._emit('ability',{id}); this.audio.playChime(); return true;
   }
   _tickAbilities(){ const now=performance.now(); for(const id in this.abilityState){ const st=this.abilityState[id]; if(st.until&&now>=st.until){ st.until=0; const A=ABILITIES[id]; if(A&&A.end) A.end(this); } } }
@@ -1178,14 +1284,14 @@ export class Omni3DEngine {
   _emitHud(alertText=null,damageFlash=false){
     const loc=this.locomotion, h=this.hint;
     const state=({
-      score:this.score,combo:this.combo,health:this.health,maxHealth:this.maxHealth,empCharge:Math.floor(this.empCharge),kills:this.kills,
+      coins:this.coins,combo:this.combo,health:this.health,maxHealth:this.maxHealth,empCharge:Math.floor(this.empCharge),kills:this.kills,
       shotsFired:this.shotsFired,shotsHit:this.shotsHit,fps:this.fps,mode:loc?loc.mode:'RAIL_SPLINE',
       progressPct:Math.min(100,Math.floor((loc?loc.pathProgress:0)*100)),combatAlert:alertText,damageFlash,
       enemiesAlive:this.devEnemyCount(),
       hint:h?{dyaw:h.dyaw,dpitch:h.dpitch,dist:h.dist,on:h.on,name:h.name}:null,
       hitDir:(this.lastHit&&performance.now()/1000-this.lastHit.t<1.4)?{...this._dirTo(this.lastHit.pos),age:performance.now()/1000-this.lastHit.t}:null,
       threats:this._threats(), reticle:this.reticle, abilities:this._abilityView(),
-      neon:!!this.cfg.storyUnderglow,
+      neon:!!(this.cfg.underglowOwned&&this.cfg.underglowOn),
       bossState:loc&&loc.pathProgress>=this.cfg.bossRules.stallAt&&this.boss.userData.alive?{name:this.cfg.bossName,hp:Math.max(0,this.boss.userData.health),maxHp:this.boss.userData.maxHealth}:null,
       introFade:this.intro&&this.intro.active?Math.max(0,1-this.intro.t/1.5):0,
       outroFade:this.outro?this.outro.fade||0:0
@@ -1211,7 +1317,11 @@ export class Omni3DEngine {
       this.recoilVel.addScaledVector(spring,dt); this.recoilVel.multiplyScalar(Math.max(0,1-14*dt)); this.recoilPos.addScaledVector(this.recoilVel,dt);
 
       const loc=this.locomotion, pp=loc.pathProgress, cam=this.camera;
-      const nearby=this.enemies.filter(e=>e.userData.alive&&e.userData.active&&!e.userData.isBoss&&e.position.distanceTo(cam.position)<34);
+      // BUILD 0.12 — the cart only stalls for enemies the player can
+      // actually see and shoot (within the darkness see-range). The old
+      // fixed 34u engage range sat BEYOND the 30u fog edge, so the cart
+      // could stall for enemies hiding in the dark that nobody could shoot.
+      const nearby=this.enemies.filter(e=>e.userData.alive&&e.userData.active&&!e.userData.isBoss&&e.position.distanceTo(cam.position)<=this._seeRange());
       let speedMult=1.0, alertMsg=null;
       if(pp>=this.cfg.bossRules.stallAt&&this.boss.userData.alive){ speedMult=0; alertMsg=`BOSS ARENA: ${this.cfg.bossName}`; } // hard gate (Game Off S5): the cart stops dead at the stall until the boss dies — no more crawling to the finish with it alive
       else for(const w of this.stallWindows){
@@ -1230,19 +1340,24 @@ export class Omni3DEngine {
 
       this._targetHint();
       this._scheme().update(this,dt);
-      this._autoFire(dt);
+      this._updateReticleLock(); this._devAutoFire(); // BUILD 0.12: no player auto-fire — lock indicator only + dev auto-play harness
       speedMult*=(0.85+0.15*Math.sin(this.clock.elapsedTime*0.45))*this.speedScale; // slow creeping surge
+      // BUILD 0.12 — Exhaust Boost: a sudden burst forward for 4 seconds
+      // (Chris, Dec 7 — the design doc said 5s; the boost did nothing at
+      // all before this because no ability ever set boostUntil). x1.8 on
+      // the rail speed while it runs; the flames + tip glow sell it.
+      if(performance.now()<(this.boostUntil||0)) speedMult*=1.8;
       loc.update(dt,this.recoilPos,speedMult);
       this._updateCinematic(dt); // intro / boss-outro chase cam (overrides the camera when active)
       if(this.finished) return; // outro fade can finish the level mid-tick
       if(this._velInit) this.playerVel.lerp(loc.position.clone().sub(this._prevPos).divideScalar(Math.max(dt,0.001)),0.2); this._prevPos.copy(loc.position); this._velInit=true;
       this.playerLight.position.copy(cam.position);
-      // BUILD 0.05 — while the LANTERN burns, the cart's own light runs
-      // brighter; with the Headlight Orb fitted it runs brighter still and
-      // reaches further (the orb/beam visuals come from cart.js).
-      const _hl=(this.cfg.sandboxParts||[]).includes('headlight');
-      this.playerLight.intensity=this.lantern?(_hl?18:12):8;
-      this.playerLight.distance=this.lantern&&_hl?90:60;
+      // BUILD 0.12 — the cart's own light runs brighter while the Neon
+      // Underglow is switched on (it IS the lantern; there is no lantern
+      // ability anymore). Off: dim (8, 60u). On: brighter, further.
+      const _ug=!!(this.cfg.underglowOwned&&this.cfg.underglowOn);
+      this.playerLight.intensity=_ug?14:8;
+      this.playerLight.distance=_ug?90:60;
       // Shadow frustum follows the camera so the 1024 map stays sharp nearby.
       this.sun.position.copy(cam.position).add(new THREE.Vector3(25,50,30)); this.sun.target.position.copy(cam.position); this.sun.target.updateMatrixWorld();
       if(this._bossLight){ const bu=this.boss.userData; if(bu.alive&&this.boss.visible){ this._bossLight.visible=true; this._bossLight.position.copy(this.boss.position).addScaledVector(cam.position.clone().sub(this.boss.position).normalize(),10); this._bossLight.position.y+=3; } else this._bossLight.visible=false; }
@@ -1275,8 +1390,8 @@ export class Omni3DEngine {
       this.hazards.forEach(h=>{ if(!h.visible&&h.userData.alive&&pp>=h.userData.t-this.cfg.tuning.wakeLead) h.visible=true; });
       this.enemies.forEach(en=>{
         const u=en.userData; if(!u.alive) return;
-        if(!u.active){                                           // encounters wake up as you approach
-          if(pp>=u.t-this.cfg.tuning.wakeLead){ u.active=true; en.visible=true; u.spawnAge=0; this.physics.addBody(u.body); this._emit('enemyWake',{name:u.name,kind:u.kind,boss:u.isBoss}); } else return;
+        if(!u.active){                                           // encounters wake up as you approach (BUILD 0.12: per-enemy wakeLead jitter)
+          if(pp>=u.t-(u.wakeLead??this.cfg.tuning.wakeLead)){ u.active=true; en.visible=true; u.spawnAge=0; this.physics.addBody(u.body); this._emit('enemyWake',{name:u.name,kind:u.kind,boss:u.isBoss}); } else return;
         }
         u.spawnAge+=dt; if(u.spawnAge<1.2) en.scale.setScalar(Math.max(0.01,u.spawnAge/1.2));   // creep in
         if(this.cfg.tuning.despawnBehind!==false&&!u.isBoss&&en.position.clone().sub(cam.position).dot(loc.tangent)<-16){ this._despawn(en); return; } // slip away once passed: nothing shoots you from behind
@@ -1284,7 +1399,7 @@ export class Omni3DEngine {
         u.ring.rotation.z-=3.5*dt; u.orbitAngle+=dt*1.6;
         u.hpBg.lookAt(cam.position); u.hpFill.lookAt(cam.position);
         const dist=en.position.distanceTo(cam.position);
-        u.ring.visible=dist<26||u.diving||this.lantern;                       // role ring only revealed up close
+        u.ring.visible=dist<26||u.diving;                       // role ring only revealed up close
         u.hpBg.visible=u.hpFill.visible=u.health<u.maxHealth;   // health bar only once wounded
         const bh=BEHAVIORS[u.isBoss?'boss':u.kind]||BEHAVIORS.shooter; if(bh.update(this,en,u,dt,dist)===true) return;
       });
@@ -1309,7 +1424,7 @@ export class Omni3DEngine {
         let hit=false;
         for(let k=this.enemyOrbs.length-1;k>=0;k--){
           if(PhysicsWorld3D.intersectSegmentSphere(u.prevPos,p.position,this.enemyOrbs[k].position,2.2)){
-            hit=true; this.shotsHit++; this.score+=this.cfg.rules.orbShotScore;
+            hit=true; this.shotsHit++; // shooting an enemy orb pays 0 coins (design §3.1)
             this.audio.playSpatialExplosion(this.enemyOrbs[k].position,0.5); this.vfx.emitBurst(this.enemyOrbs[k].position,0x00f3ff,12,22);
             this.scene.remove(this.enemyOrbs[k]); this.enemyOrbs.splice(k,1); break;
           }

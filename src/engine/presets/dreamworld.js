@@ -90,30 +90,6 @@ export const ENEMY_DEFS = {
         g.add(M(gT(1.15, 0.09, 8, 28), mat(Q, 1.1), [0, -2.4, 0], [Math.PI / 2, 0, 0]));
         return g;
       } },
-      { name: 'MAD TEAPOT', kind: 'diver', build: (P, Q) => {
-        const g = G();
-        // Squashed round body, cyan band, lid + knob.
-        const body = M(gS(1.3), mat(P, 0.5)); body.scale.y = 0.82; g.add(body);
-        g.add(M(gT(1.28, 0.09, 8, 24), mat(Q, 0.9), [0, -0.1, 0], [Math.PI / 2, 0, 0]));
-        const lid = M(gS(0.72), mat(Q, 0.55)); lid.scale.y = 0.5; lid.position.set(0, 1.12, 0); g.add(lid);
-        g.add(M(gS(0.26), mat(0xffffff, 1.0), [0, 1.5, 0]));
-        // Spout: two angled segments + flared tip, pouring forward.
-        g.add(M(gC(0.22, 0.34, 1.1, 10), mat(P, 0.55), [1.35, 0.35, 0], [0, 0, -0.9]));
-        g.add(M(gC(0.16, 0.22, 0.9, 10), mat(Q, 0.7), [1.85, 0.95, 0], [0, 0, -0.45]));
-        g.add(M(gK(0.3, 0.5, 10), mat(P, 0.9), [2.05, 1.35, 0], [0, 0, -0.45]));
-        // Handle: loop on the far side.
-        g.add(M(gT(0.65, 0.14, 8, 16), mat(Q, 0.6), [-1.45, 0.1, 0]));
-        // Mad face: glowing white eyes, pink pupils, angry brow bars.
-        g.add(M(gS(0.17), mat(0xffffff, 1.2), [-0.45, 0.4, 1.12]));
-        g.add(M(gS(0.17), mat(0xffffff, 1.2), [0.45, 0.4, 1.12]));
-        g.add(M(gS(0.08), mat(P, 1.4), [-0.45, 0.4, 1.26]));
-        g.add(M(gS(0.08), mat(P, 1.4), [0.45, 0.4, 1.26]));
-        g.add(M(gB(0.4, 0.09, 0.06), dark(), [-0.45, 0.62, 1.0], [0, 0, 0.35]));
-        g.add(M(gB(0.4, 0.09, 0.06), dark(), [0.45, 0.62, 1.0], [0, 0, -0.35]));
-        // Hover ring: the little pot floats on a pink glow ring.
-        g.add(M(gT(0.9, 0.08, 8, 24), mat(P, 1.1), [0, -1.25, 0], [Math.PI / 2, 0, 0]));
-        return g;
-      } },
       { name: 'CHESHIRE CAT', kind: 'sniper', face: true, build: (P, Q) => {
         // BUILD 0.07 — Chris's Grinning Hat Phantom GLB (Cheshire Cat + Mad
         // Hatter) replaces the procedural floating face. Just this one for
@@ -170,6 +146,30 @@ export const ENEMY_DEFS = {
         g.add(M(gC(0.13, 0.13, 3.4, 10), dark(0xcccccc), [0, 0.3, 1.6], [Math.PI / 2, 0, 0]));
         g.add(M(gB(0.34, 0.22, 0.7), dark(0x2a0b3f), [0, 0.55, 1.2]));
         g.add(M(gS(0.2), mat(P, 1.4), [0, 0.3, 3.35]));
+        return g;
+      } },
+      { name: 'MAD TEAPOT', kind: 'diver', build: (P, Q) => {
+        const g = G();
+        // Squashed round body, cyan band, lid + knob.
+        const body = M(gS(1.3), mat(P, 0.5)); body.scale.y = 0.82; g.add(body);
+        g.add(M(gT(1.28, 0.09, 8, 24), mat(Q, 0.9), [0, -0.1, 0], [Math.PI / 2, 0, 0]));
+        const lid = M(gS(0.72), mat(Q, 0.55)); lid.scale.y = 0.5; lid.position.set(0, 1.12, 0); g.add(lid);
+        g.add(M(gS(0.26), mat(0xffffff, 1.0), [0, 1.5, 0]));
+        // Spout: two angled segments + flared tip, pouring forward.
+        g.add(M(gC(0.22, 0.34, 1.1, 10), mat(P, 0.55), [1.35, 0.35, 0], [0, 0, -0.9]));
+        g.add(M(gC(0.16, 0.22, 0.9, 10), mat(Q, 0.7), [1.85, 0.95, 0], [0, 0, -0.45]));
+        g.add(M(gK(0.3, 0.5, 10), mat(P, 0.9), [2.05, 1.35, 0], [0, 0, -0.45]));
+        // Handle: loop on the far side.
+        g.add(M(gT(0.65, 0.14, 8, 16), mat(Q, 0.6), [-1.45, 0.1, 0]));
+        // Mad face: glowing white eyes, pink pupils, angry brow bars.
+        g.add(M(gS(0.17), mat(0xffffff, 1.2), [-0.45, 0.4, 1.12]));
+        g.add(M(gS(0.17), mat(0xffffff, 1.2), [0.45, 0.4, 1.12]));
+        g.add(M(gS(0.08), mat(P, 1.4), [-0.45, 0.4, 1.26]));
+        g.add(M(gS(0.08), mat(P, 1.4), [0.45, 0.4, 1.26]));
+        g.add(M(gB(0.4, 0.09, 0.06), dark(), [-0.45, 0.62, 1.0], [0, 0, 0.35]));
+        g.add(M(gB(0.4, 0.09, 0.06), dark(), [0.45, 0.62, 1.0], [0, 0, -0.35]));
+        // Hover ring: the little pot floats on a pink glow ring.
+        g.add(M(gT(0.9, 0.08, 8, 24), mat(P, 1.1), [0, -1.25, 0], [Math.PI / 2, 0, 0]));
         return g;
       } },
       { name: 'GOLDEN CHESHIRE', kind: 'sniper', face: true, build: (P, Q) => {
@@ -324,10 +324,10 @@ const W=(id,o)=>({id,difficulty:id,enemies:ENEMY_DEFS[id],story:STORY[id],primar
 export const DREAMWORLD={
   name:'xFactor in Dreamworld',
   worlds:{
-    1:W(1,{name:"Burrow Floor",bossName:"THE OBSIDIAN AUTOMATON",primaryHex:'#ff007f',secondaryHex:'#00f3ff',fogColor:0x070210,weaponName:'Tier 1: Dual X-Shuriken • single shot',baseSpeed:0.0065,landmarkStyle:'cards',tuning:{fogDensity:0.016,enemyCount:22,decoys:12,enemyFireScale:0.4,orbSpeedScale:1.3,wakeLead:0.1,engageRange:60},track:{kind:'spiral',hills:4,wobble:22},unlock:[0,0.2,0.38,0.38,0.58]}),
-    2:W(2,{name:'Neon Void',bossName:'CYBER-LEVIATHAN OVERMIND',primaryHex:'#00f3ff',secondaryHex:'#ff007f',fogColor:0x020814,weaponName:'Tier 2: Twin Plasma X-Cutters • dual spread',baseSpeed:0.0072,landmarkStyle:'towers',track:{kind:'figure8'},tuning:{waveSize:3,enemyCount:33,fogDensity:0.018},unlock:[0,0.12,0.28,0.45],bossRules:{hpBase:85,shot:'fan5'},bossArchetype:{dmg:20,cd:1.4}}),
-    3:W(3,{name:'Clockwork Tower',bossName:'CHRONOS PENDULUM TITAN',primaryHex:'#ffaa00',secondaryHex:'#ff0055',fogColor:0x110802,weaponName:'Tier 3: Chrono-Burst X-Glaive • triple + splash',baseSpeed:0.0080,landmarkStyle:'gears',track:{kind:'ascent',rise:70},tuning:{waveSize:5,enemyCount:35,fogDensity:0.016},ambushes:[{a:0.35,b:0.45,timeout:16}],bossRules:{shot:'fan5'}}),
-    4:W(4,{name:'Monolith',bossName:'OMEGA TESSERACT SERAPH',primaryHex:'#b700ff',secondaryHex:'#00f3ff',fogColor:0x060012,weaponName:'Tier 4: Omega Hyper-X • triple, piercing, homing',baseSpeed:0.0088,landmarkStyle:'shards',track:{kind:'ascent',rise:120,turns:4},tuning:{waveSize:5,enemyCount:40,fogDensity:0.017},ambushes:[{a:0.3,b:0.38,timeout:18},{a:0.6,b:0.68}],bossRules:{hpBase:34,shot:'ring'},rules:{damageScale:1.15}})
+    1:W(1,{name:"Burrow Floor",bossName:"THE OBSIDIAN AUTOMATON",primaryHex:'#ff007f',secondaryHex:'#00f3ff',fogColor:0x070210,weaponName:'Tier 1: Dual X-Shuriken • single shot',baseSpeed:0.0065,landmarkStyle:'cards',tuning:{fogDensity:0.016,enemyCount:36,decoys:12,enemyFireScale:0.4,orbSpeedScale:1.3,wakeLead:0.1,engageRange:60},track:{kind:'spiral',hills:4,wobble:22},unlock:[0,0.30,0.55,0.55,0.72]}),
+    2:W(2,{name:'Neon Void',bossName:'CYBER-LEVIATHAN OVERMIND',primaryHex:'#00f3ff',secondaryHex:'#ff007f',fogColor:0x020814,weaponName:'Tier 2: Twin Plasma X-Cutters • dual spread',baseSpeed:0.0072,landmarkStyle:'towers',track:{kind:'figure8'},tuning:{waveSize:3,enemyCount:36,fogDensity:0.018,enemyFireScale:0.6},unlock:[0,0.30,0.55,0.72],bossRules:{hpBase:85,shot:'fan5'},bossArchetype:{dmg:20,cd:1.4}}),
+    3:W(3,{name:'Clockwork Tower',bossName:'CHRONOS PENDULUM TITAN',primaryHex:'#ffaa00',secondaryHex:'#ff0055',fogColor:0x110802,weaponName:'Tier 3: Chrono-Burst X-Glaive • triple + splash',baseSpeed:0.0080,landmarkStyle:'gears',track:{kind:'ascent',rise:70},tuning:{waveSize:5,enemyCount:38,fogDensity:0.016,enemyFireScale:0.6},unlock:[0,0.30,0.55,0.72],ambushes:[{a:0.35,b:0.45,timeout:16}],bossRules:{shot:'fan5'}}),
+    4:W(4,{name:'Monolith',bossName:'OMEGA TESSERACT SERAPH',primaryHex:'#b700ff',secondaryHex:'#00f3ff',fogColor:0x060012,weaponName:'Tier 4: Omega Hyper-X • triple, piercing, homing',baseSpeed:0.0088,landmarkStyle:'shards',track:{kind:'ascent',rise:120,turns:4},tuning:{waveSize:5,enemyCount:42,fogDensity:0.017,enemyFireScale:0.6},unlock:[0,0.30,0.55,0.72],ambushes:[{a:0.3,b:0.38,timeout:18},{a:0.6,b:0.68}],bossRules:{hpBase:34,shot:'ring'},rules:{damageScale:1.15}})
   }
 };
 

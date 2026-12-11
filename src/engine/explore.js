@@ -114,6 +114,32 @@ function makeCartWorksSignTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+/** Door sign texture (BUILD 0.12): a hanging wooden board with the door's
+ * name in cream letters and a small italic subtitle, bordered in the
+ * door's colour. Used by the two public tavern doors — Nightmare Town
+ * (pink) and Hall of Mirrors (cyan). */
+function makeDoorSignTexture(title, subtitle, colorHex) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192;
+  const x = cv.getContext('2d');
+  x.fillStyle = '#3a2412'; x.fillRect(0, 0, 512, 192);
+  for (let p = 0; p < 2; p++) {
+    x.fillStyle = p % 2 ? '#33200f' : '#402615'; x.fillRect(0, p * 96, 512, 96);
+    x.strokeStyle = '#1a0d05'; x.lineWidth = 4;
+    x.beginPath(); x.moveTo(0, p * 96); x.lineTo(512, p * 96); x.stroke();
+  }
+  const hex = '#' + colorHex.toString(16).padStart(6, '0');
+  x.strokeStyle = hex; x.lineWidth = 7; x.strokeRect(9, 9, 494, 174);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#ffe9bb'; x.shadowColor = 'rgba(255,170,80,0.8)'; x.shadowBlur = 8;
+  x.font = 'bold 54px Georgia, "Times New Roman", serif';
+  x.fillText(title, 256, 82);
+  x.fillStyle = '#f5f0fa'; x.shadowBlur = 4;
+  x.font = 'italic 28px Georgia, serif';
+  x.fillText(subtitle, 256, 142);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 /** Soft additive glow halo so a small item reads as lit without a real light. */
 const halo = (r, color, opacity = 0.14) => new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
 const ITEMS = {
@@ -254,6 +280,7 @@ export class QuestScene {
     this.fx = new PostFX(this.renderer, this.scene, this.camera, { shadowLight: sun, managePixelRatio: true });
     this.pos = new THREE.Vector3(0, 0, c.area.radius * 0.55); this.yaw = this.targetYaw = 0; this.move = { x: 0, y: 0 }; this.keys = {}; this.walkTarget = null; this.lastState = 0; this.lastLocked = 0; this.shakeT = 0;
     this._buildArea(); this._buildProps(); this._buildAvatar();
+    this._buildHubDoors(); // BUILD 0.12 — the two public tavern doors (always built, both open)
     if (c.devSandbox) this._buildSandboxGate(); // dev-only return door to Nightmare Town
     this._bind(); this._loop();
     // Doorknob close-up wiring (see _doorCloseUp): a Doorknob line zooms the
@@ -337,6 +364,66 @@ export class QuestScene {
     this._sandboxGateRing = ring;
   }
   setCartParts(parts) { this.cfg.cartParts = parts; this._rebuildCart(); }
+  /** BUILD 0.12 — the two public tavern doors (Chris, Dec 10): visible,
+   * obvious doors in the north wall with a sign above each one —
+   * NIGHTMARE TOWN (pink, west) and HALL OF MIRRORS (cyan, east).
+   * Both are OPEN for now (no lock — locking until the first level is
+   * complete is a later decision). Walking into a door leaves the hub
+   * for the right place: Nightmare Town calls cb.onSandbox(), Hall of
+   * Mirrors calls cb.onHallway(). Built for every player, every night —
+   * unlike the dev-only return gate, these are never gated on dev mode.
+   * Doors stand at z = -22, clear of the quest props, the mid-ring
+   * singles and the spawn sight corridor; the (0, -23.5) outer accent
+   * sits between them like a pillar. Each door faces +Z (the plaza). */
+  _buildHubDoors() {
+    const woodTex = TextureFactory.createWood();
+    const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.9, metalness: 0.05 });
+    const frame = new THREE.MeshStandardMaterial({ color: 0x241608, roughness: 0.85, metalness: 0.1 });
+    const darkIron = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.5, metalness: 0.85 });
+    this._hubDoors = [];
+    this._hubDoorRings = [];
+    const DOORS = [
+      { x: -7, z: -22, color: this.cfg.primaryColor, title: 'NIGHTMARE TOWN', subtitle: 'cart-parts hunt', dest: 'nightmare' },
+      { x: 7, z: -22, color: this.cfg.secondaryColor, title: 'HALL OF MIRRORS', subtitle: 'replay beaten nights', dest: 'mirrors' },
+    ];
+    for (const d of DOORS) {
+      const g = new THREE.Group();
+      // Frame posts + lintel beam, taller than the Doorknob's so the sign
+      // hangs from the beam above the slab (clearly a sign ABOVE a door).
+      g.add(M(new THREE.BoxGeometry(0.24, 4.6, 0.24), frame, [-1.05, 2.3, 0]), M(new THREE.BoxGeometry(0.24, 4.6, 0.24), frame, [1.05, 2.3, 0]));
+      g.add(M(new THREE.BoxGeometry(2.34, 0.24, 0.24), frame, [0, 4.6, 0]));
+      g.add(M(new THREE.SphereGeometry(0.16, 10, 8), mat(d.color, 1.3), [0, 4.85, 0])); // keystone glow
+      // The door slab: wood planks, seams, two iron bands + rivets, knob.
+      g.add(M(new THREE.BoxGeometry(1.9, 3.4, 0.14), wood, [0, 1.7, 0]));
+      for (const sx of [-0.76, -0.38, 0, 0.38, 0.76]) g.add(M(new THREE.BoxGeometry(0.035, 3.3, 0.02), darkIron, [sx, 1.7, 0.08]));
+      for (const by of [0.72, 2.98]) {
+        g.add(M(new THREE.BoxGeometry(1.9, 0.16, 0.04), darkIron, [0, by, 0.09]));
+        for (const rx of [-0.82, 0.82]) g.add(M(new THREE.SphereGeometry(0.05, 8, 6), brass(), [rx, by, 0.11]));
+      }
+      g.add(M(new THREE.SphereGeometry(0.22, 14, 12), brass(), [0.62, 1.7, 0.14]));
+      // The sign, hanging from the beam on two short chains, double-faced
+      // so it reads from the plaza side and from behind.
+      const signTex = makeDoorSignTexture(d.title, d.subtitle, d.color);
+      const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.55, roughness: 0.8, metalness: 0.05 });
+      for (const cx of [-1.2, 1.2]) g.add(M(new THREE.CylinderGeometry(0.03, 0.03, 0.35, 6), darkIron, [cx, 4.35, 0]));
+      g.add(M(new THREE.BoxGeometry(3.3, 1.1, 0.09), wood, [0, 3.95, 0]));
+      g.add(M(new THREE.PlaneGeometry(3.1, 0.95), signMat, [0, 3.95, 0.05]));
+      g.add(M(new THREE.PlaneGeometry(3.1, 0.95), signMat, [0, 3.95, -0.05], [0, Math.PI, 0]));
+      // Floor ring + warm glow pool + a real light, all in the door's
+      // colour, so the doorway reads from across the tavern.
+      const floorRing = new THREE.Mesh(new THREE.RingGeometry(2.1, 2.5, 32), new THREE.MeshBasicMaterial({ color: d.color, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+      floorRing.rotation.x = -Math.PI / 2; floorRing.position.y = 0.07; g.add(floorRing);
+      this._hubDoorRings.push(floorRing);
+      const pool = new THREE.Mesh(new THREE.CircleGeometry(2.2, 28), new THREE.MeshBasicMaterial({ color: d.color, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false }));
+      pool.rotation.x = -Math.PI / 2; pool.position.set(0, 0.04, 1.2); g.add(pool);
+      const light = new THREE.PointLight(d.color, 6, 11, 2); light.position.set(0, 2.4, 1.6); g.add(light);
+      g.add(halo(1.9, d.color, 0.1));
+      g.position.set(d.x, 0, d.z);
+      g.traverse((m) => { if (m.isMesh && m.material && !m.material.transparent) m.castShadow = true; });
+      this.scene.add(g);
+      this._hubDoors.push({ x: d.x, z: d.z, dest: d.dest });
+    }
+  }
   /** BUILD 0.05 — cart customization: fit the equipped Nightmare Town
    * parts (dev key only) onto the hub cart and rebuild it live, so the
    * player watches the cart change in the CART WORKS bay as they equip /
@@ -472,7 +559,7 @@ export class QuestScene {
    * layout, quest flow, Doorknob and cart platform are untouched. Warmth is
    * an added amber layer over the existing pink/cyan palette, never a
    * replacement: a hearth on the plaza's west edge, warm lamp posts beside
-   * each lit path, a bench with a lantern in every zone, and the hanging
+   * each lit path, a bench with a glow lamp in every zone, and the hanging
    * "Dream Central" sign over the spawn path. Nothing here sits in the
    * spawn sight corridor (|x| < 4, 0 < z < spawnZ) or on a quest objective:
    * the arch posts stand at |x| = 4.8, the sign hangs high (bottom 2.95u,
@@ -507,7 +594,7 @@ export class QuestScene {
     arch.add(M(new THREE.BoxGeometry(2.7, 1.35, 0.09), wood, [0, 3.62, 0]));
     arch.add(M(new THREE.PlaneGeometry(2.55, 1.2), signMat, [0, 3.62, 0.05]));
     const signBack = M(new THREE.PlaneGeometry(2.55, 1.2), signMat, [0, 3.62, -0.05], [0, Math.PI, 0]); arch.add(signBack);
-    // Little lanterns on the arch posts + a warm light washing the sign face.
+    // Little glow lamps on the arch posts + a warm light washing the sign face.
     for (const s of [-1, 1]) {
       arch.add(M(new THREE.SphereGeometry(0.2, 12, 10), warmGlass(1.8), [s * 4.8, 5.15, 0]));
       arch.add(halo(0.7, 0xffe08a, 0.16));
@@ -553,7 +640,7 @@ export class QuestScene {
       lamp.add(M(new THREE.CylinderGeometry(0.3, 0.38, 0.16, 10), darkIron, [0, 0.08, 0]));
       this.scene.add(lamp);
     }
-    // ---- A bench with a lantern in every zone — somewhere to sit, not just
+    // ---- A bench with a glow lamp in every zone — somewhere to sit, not just
     // scenery. Set back from the zone centre toward the plaza and 2.2u off
     // the path line, facing the plaza, with a warm pool under it.
     const benchAt = (z) => {
@@ -673,7 +760,7 @@ export class QuestScene {
     add(shelf, -18.6, 0); // long side runs along z like the bar; bottles face +x toward the barkeep
     // ---- The workbench, beside the cart bay (south side of the bay path):
     // tools on top, a spare gear and coil, a parts crate underneath, and a
-    // little lantern so the tinkerer can see what he is doing.
+    // little glow lamp so the tinkerer can see what he is doing.
     const bench = new THREE.Group();
     bench.add(M(new THREE.BoxGeometry(1.1, 0.12, 2.4), wood, [0, 0.95, 0]));
     for (const [lx, lz] of [[-0.45, -1.05], [0.45, -1.05], [-0.45, 1.05], [0.45, 1.05]])
@@ -786,7 +873,7 @@ export class QuestScene {
     const stone = new THREE.MeshStandardMaterial({ color: 0x1a0f22, roughness: 0.85, metalness: 0.2 });
     const base = new THREE.Mesh(new THREE.CylinderGeometry(3, 3.4, 0.5, 28), stone); base.position.y = 0.25; base.receiveShadow = true; base.castShadow = true; this.cart.add(base);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(3, 0.08, 8, 40), mat(c.secondaryColor, 1.1)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.52; this.cart.add(rim);
-    const parts = buildCartParts(c.cartParts, c.primaryColor, c.secondaryColor, { baseCart: true, sandboxParts: c.sandboxParts || [], storyUnderglow: !!c.storyUnderglow }); parts.scale.setScalar(1.5); // Wheels sit on the platform: wheel line local y=-1.4, radius 0.45, x1.5 -> centre 2.1, base 0.675, so y 3.28 puts the tyres on the platform top (0.5).
+    const parts = buildCartParts(c.cartParts, c.primaryColor, c.secondaryColor, { baseCart: true, sandboxParts: c.sandboxParts || [], underglowOwned: !!c.underglowOwned, underglowOn: !!c.underglowOn }); parts.scale.setScalar(1.5); // Wheels sit on the platform: wheel line local y=-1.4, radius 0.45, x1.5 -> centre 2.1, base 0.675, so y 3.28 puts the tyres on the platform top (0.5).
     parts.position.y = 3.28; this.cart.add(parts);
     // Dedicated bay light: a pink point light above the cart so it reads
     // clearly in its section and pops in the prologue close-up.
@@ -981,6 +1068,20 @@ export class QuestScene {
       const look = this.focusUntil && now < this.focusUntil ? this.focusPos : this.pos.clone().add(new THREE.Vector3(0, 1.6, 0)); this._look = this._look || look.clone(); this._look.lerp(look, 1 - Math.exp(-5 * dt)); this.camera.lookAt(this._look);
       this.glow.position.set(this.pos.x, 4, this.pos.z); this.audio.updateListener(this.camera);
       if (this._sandboxGateRing) this._sandboxGateRing.rotation.z += dt * 0.8;
+      if (this._hubDoorRings) this._hubDoorRings.forEach((r) => { r.rotation.z += dt * 0.8; });
+      // BUILD 0.12 — the two public tavern doors: walking into one leaves
+      // the hub for the right place (fires once; the scene is disposed on
+      // the switch). Both are open — no lock yet.
+      if (this._hubDoors && !this._doorFired) {
+        for (const d of this._hubDoors) {
+          if (Math.hypot(this.pos.x - d.x, this.pos.z - d.z) < 2.8) {
+            this._doorFired = true;
+            if (d.dest === 'nightmare' && this.cb.onSandbox) this.cb.onSandbox();
+            else if (d.dest === 'mirrors' && this.cb.onHallway) this.cb.onHallway();
+            break;
+          }
+        }
+      }
       // Dev-only return gate to the sandbox: walking into it leaves the hub
       // for Nightmare Town (fires once; the scene is disposed on the switch).
       if (this.cfg.devSandbox && this._sandboxGate && !this._sandboxFired) {

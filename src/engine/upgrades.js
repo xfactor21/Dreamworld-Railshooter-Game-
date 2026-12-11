@@ -19,7 +19,12 @@ const weapon = (c, o) => { c.weapon = { ...c.weapon, ...o }; };
 // cart parts that unlock abilities
 registerUpgrade('ability-brake', { name: 'Brake Lever', desc: 'Unlocks BRAKE: slow the ride for a few seconds.', kind: 'ability', ability: 'brake', cart: ['brake'] });
 registerUpgrade('ability-shield', { name: 'Mirror Shield', desc: 'Unlocks SHIELD: absorb the next hit.', kind: 'ability', ability: 'shield', cart: ['shield'] });
-registerUpgrade('ability-lantern', { name: 'Lantern', desc: 'Unlocks LANTERN: burn off fog, show what is real.', kind: 'ability', ability: 'lantern', cart: ['lantern'] });
+// BUILD 0.12 — Exhaust Boost (Chris, Dec 7): catalog #7, 90 Chaos Coins,
+// Stage 2. Unlocks BOOST: a sudden burst forward for 4s. The cart part
+// 'exhaust' builds the twin exhaust pipes + tips + flames (cart.js).
+// There is NO 'ability-lantern' — the lantern was scrapped Dec 6 and
+// removed entirely in 0.12 (the neon IS the lantern).
+registerUpgrade('ability-exhaust', { name: 'Exhaust Boost', desc: 'Unlocks BOOST: sudden burst forward for 4s.', kind: 'ability', ability: 'exhaust', cart: ['exhaust'] });
 registerUpgrade('ability-overdrive', { name: 'Overdrive Coil', desc: 'Unlocks OVERDRIVE: faster, harder shots.', kind: 'ability', ability: 'overdrive', cart: ['engine'] });
 // stat upgrades
 registerUpgrade('armor', { name: 'Plated Frame', desc: '+25 max health.', cart: ['frame'], apply: (c) => rules(c, { playerHealth: c.rules.playerHealth + 25 }) });
@@ -39,7 +44,13 @@ registerUpgrade('cart-base', { name: 'Rail Cart', desc: 'A cart that can ride th
 // sets a flag on the resolved config; cart.js / engine.js read it. It is a
 // registered upgrade so it rides into Mirror runs like the others
 // (toggleable), and so the garage panel can name it.
-registerUpgrade('neon-underglow', { name: 'Neon Underglow', desc: 'Neon lights under the cart, lit in the Neon Void. Top speed +8% on the rail.', kind: 'cart', apply: (c) => { c.storyUnderglow = true; } });
+// BUILD 0.12 — the Neon Underglow is a CATALOG purchase (100 Chaos Coins,
+// Stage 1), bought in the garage — it is no longer a free story reward
+// (the quest2 grant was removed). Buying it sets underglowOwned; it does
+// NOT switch it on — the player toggles it on/off (default OFF on
+// purchase) via the NEON chip in the HUD or the garage toggle. While on:
+// top speed +8% and see/shoot range +15u on the rail.
+registerUpgrade('neon-underglow', { name: 'Neon Underglow', desc: 'Neon lights under the cart. Toggle on/off — top speed +8%, see further in the dark while on.', kind: 'cart', apply: (c) => { c.underglowOwned = true; } });
 
 // Signs: each day Chris notices a sign (rule of three, and X's) and Ego gets stronger; finding all 3 X-signs in a night's quest gives a bonus.
 for (let i = 1; i <= 4; i++) {

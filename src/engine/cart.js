@@ -1,26 +1,26 @@
 import * as THREE from 'three';
 /**
- * Visual cart parts: frame, wheels, lantern, brake, shield, engine (+ sandbox
+ * Visual cart parts: frame, wheels, brake, shield, engine, exhaust (+ sandbox
  * extras via opts.sandboxParts). Returns a Group (front is -Z).
  *
  * BUILD 0.04 — the promo-look cart. The cart is the sleek low race kart from
  * the promo images (cart-workshop.png, the v3 poster), NOT a wagon:
  * tapered low onyx chassis with a sloped nose and curved fenders, chunky
  * off-road tires with glowing pink rim rings, 3 purple crystal octahedrons
- * on the hood, pink-hub steering wheel, lantern orb in a 4-bar cage, pink
- * neon brake lever, two translucent pink shield rings + glowing X on the
- * nose, exposed engine with pink core + twin vertical exhausts with
- * hot-pink tips. Open frame at every stage, Ego always visible in the open
- * bucket seat — no roof, no doors, no armor.
+ * on the hood, pink-hub steering wheel, pink neon brake lever, two
+ * translucent pink shield rings + glowing X on the nose, exposed engine
+ * with pink core + twin vertical exhausts with hot-pink tips. Open frame
+ * at every stage, Ego always visible in the open bucket seat — no roof,
+ * no doors, no armor. (There is NO lantern on the cart — the lantern was
+ * scrapped Dec 6 and removed in 0.12; the neon underglow IS the light.)
  *
  * Story-mode stages (the six part gates, redefined per the cart plan):
  *   Stage 0 (no parts) — the Phase 1 base cart, raw: tapered chassis,
  *     fenders, chunky pink-rim wheels, crystals, open seat, steering,
- *     ground glow. No lantern light, no lever, no rings, covered engine bay.
- *   Stage 1 (frame, wheels, lantern) — lantern cage + orb + real pink
- *     light; chassis neon piping lights up; polished front deck; wheel
- *     hubs go pink neon and rim rings brighten. (+25 max health, in
- *     upgrades.js — unchanged.)
+ *     ground glow. No lever, no rings, covered engine bay.
+ *   Stage 1 (frame, wheels) — chassis neon piping lights up; polished
+ *     front deck; wheel hubs go pink neon and rim rings brighten.
+ *     (+25 max health, in upgrades.js — unchanged.)
  *   Stage 2 (brake) — pink neon brake lever + grip, brake line to the
  *     rear axle, brake-glow rings on the rear wheels (flare when braking).
  *   Stage 3 (shield) — two translucent pink rings + glowing X on the nose.
@@ -28,16 +28,20 @@ import * as THREE from 'three';
  *     exhausts with hot-pink tips, brighter underglow, rear X.
  * The count-gated polish tiers (n>=2/3/5/6) are retired: the base cart now
  * IS the polished cart.
+ *   Exhaust Boost (catalog #7, cart part 'exhaust') — the twin exhaust
+ *     pipes + tips + flames also build when the cart has 'exhaust', even
+ *     without the engine part (Stage 4). The flames scale up during the
+ *     4-second boost (engine.js drives fx.flames).
  *
  * Sandbox extras (opts.sandboxParts, Nightmare Town only — a separate gate
  * from the story `parts` array, so story and sandbox upgrades never mix):
- *   turbo, underglow, tires, spoiler, headlight, rims, exhaust, shield.
+ *   turbo, underglow, tires, spoiler, rims, exhaust, shield.
  *
  * Dynamic refs for the scenes that animate the cart are on
- * g.userData.fx: { flames, underglowDisc, shieldRings, shieldX,
- * brakeGlow, lanternLight, headlightBeam }. Materials that glow on
- * ability state carry userData tags (brakeGlow / overdriveGlow /
- * shieldRing / shieldX) so the rail engine can brighten them.
+ * g.userData.fx: { flames, underglowDisc, underglowLight, shieldRings,
+ * shieldX, brakeGlow }. Materials that glow on ability state carry
+ * userData tags (brakeGlow / overdriveGlow / shieldRing / shieldX) so
+ * the rail engine can brighten them.
  *
  * Glow rule: ONLY pink neon on the cart. NEON is the fixed xFactor pink —
  * the world's primary/secondary vary per night, so the cart parts use pink
@@ -63,7 +67,7 @@ export function buildCartParts(parts = [], P = 0xff007f, Q = 0x00f3ff, opts = {}
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdfe8f2, metalness: 1, roughness: 0.15 });
   const box = (w, h, d, mat, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); o.position.set(x, y, z); g.add(o); return o; };
   const crystal = (x, y, z, s, ry = 0, rz = 0) => { const c = new THREE.Mesh(new THREE.OctahedronGeometry(s, 0), crystalMat); c.position.set(x, y, z); c.rotation.y = ry; c.rotation.z = rz; g.add(c); return c; };
-  const fx = { flames: [], underglowDisc: null, shieldRings: [], shieldX: null, brakeGlow: [], lanternLight: null, headlightBeam: null };
+  const fx = { flames: [], underglowDisc: null, underglowLight: null, shieldRings: [], shieldX: null, brakeGlow: [] };
   const tag = (mat, key) => { mat.userData[key] = true; return mat; };
 
   // ---- Tapered floor pan: widest at the rear (~1.7), narrowing toward
@@ -195,35 +199,6 @@ export function buildCartParts(parts = [], P = 0xff007f, Q = 0x00f3ff, opts = {}
     box(1.7, 0.05, 0.08, m(NEON, 0.6), 0, -0.86, 0.75);
     box(1.15, 0.04, 0.9, new THREE.MeshStandardMaterial({ color: 0x3a2a4a, metalness: 0.95, roughness: 0.2 }), 0, -0.88, -1.5);
   }
-  if (has('lantern')) {
-    // Stage 1 "Assembled": the lantern cage + glow orb mounts on the nose
-    // and its pink light comes on (real point light, throws pink light
-    // ahead in the fog). Headlight Orb (sandbox) makes it bigger, brighter,
-    // twin-orb, with a visible beam + spotlight.
-    const headlight = hasSb('headlight');
-    box(0.2, 0.2, 0.2, dark, 0, -1.0, -2.3);
-    const orbR = headlight ? 0.19 : 0.13;
-    const l = new THREE.Mesh(new THREE.SphereGeometry(orbR, 12, 10), m(NEON, headlight ? 2.2 : 1.4));
-    l.position.set(0, -1.0, -2.45); g.add(l);
-    if (headlight) {
-      const l2 = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), m(NEON, 2.0));
-      l2.position.set(0.24, -1.0, -2.45); g.add(l2);
-    }
-    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2; const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), dark); bar.position.set(Math.cos(a) * 0.16, -1.0, -2.45 + Math.sin(a) * 0.16); g.add(bar); }
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.12, 8), dark); cap.position.set(0, -0.82, -2.45); g.add(cap);
-    const pl = new THREE.PointLight(NEON, headlight ? 14 : 6, headlight ? 22 : 12, 1.5);
-    pl.position.set(0, -1.0, -2.45); g.add(pl); fx.lanternLight = pl;
-    if (headlight) {
-      // Visible pink beam cone ahead of the lantern + a real spotlight.
-      const beamMat = new THREE.MeshBasicMaterial({ color: NEON, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.95, 6, 12, 1, true), beamMat);
-      beam.rotation.x = -Math.PI / 2; beam.position.set(0, -1.05, -5.4); g.add(beam); fx.headlightBeam = beam;
-      const spot = new THREE.SpotLight(NEON, 30, 30, 0.35, 0.5, 1.2);
-      spot.position.set(0, -1.0, -2.45);
-      const tgt = new THREE.Object3D(); tgt.position.set(0, -1.6, -12); g.add(tgt);
-      spot.target = tgt; g.add(spot);
-    }
-  }
   if (has('brake')) {
     // Stage 2 "Brakes": the pink neon brake lever (longer, brighter) with
     // a dark grip, a thin pink brake line down to the rear axle, and
@@ -265,9 +240,10 @@ export function buildCartParts(parts = [], P = 0xff007f, Q = 0x00f3ff, opts = {}
   if (has('engine')) {
     // Stage 4 "Overdrive": the rear engine bay opens — exposed dark-metal
     // block, pink face strip + glowing core, cylinder head with pink glow
-    // ring, twin vertical exhausts with hot-pink tips, rear X on the
-    // engine cover. Turbo Engine (sandbox) adds a turbo housing on top of
-    // the block and a larger, brighter core.
+    // ring, rear X on the engine cover. Turbo Engine (sandbox) adds a
+    // turbo housing on top of the block and a larger, brighter core.
+    // (The twin exhaust pipes live in their own block below — they also
+    // build with the Exhaust Boost, even without the engine part.)
     const turbo = hasSb('turbo');
     box(0.9, 0.5, 0.7, metal, 0, -0.75, 0.75);
     box(0.92, 0.08, 0.1, m(NEON, 1.2), 0, -0.6, 0.38);
@@ -282,10 +258,22 @@ export function buildCartParts(parts = [], P = 0xff007f, Q = 0x00f3ff, opts = {}
       const hring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.03, 6, 20), m(NEON, 1.6));
       hring.rotation.x = Math.PI / 2; hring.position.set(0, -0.16, 0.75); g.add(hring);
     }
-    // Twin exhaust pipes with hot-pink tips. Exhaust Tips (sandbox) make
-    // the tips larger, flared, brighter, and add flame puffs on hard
-    // acceleration (also when Turbo is fitted).
-    const flared = hasSb('exhaust');
+    // Second glowing pink X on the rear engine cover (Stage 4).
+    const x1 = box(0.45, 0.08, 0.05, m(NEON, 1.8), 0, -0.75, 1.12); x1.rotation.z = 0.785;
+    const x2 = box(0.45, 0.08, 0.05, m(NEON, 1.8), 0, -0.75, 1.12); x2.rotation.z = -0.785;
+  } else {
+    // Stages 0–3: the rear deck carries a covered engine bay — dark,
+    // closed, no pipes yet.
+    box(1.4, 0.22, 0.6, dark, 0, -0.98, 0.55);
+  }
+  if (has('engine') || has('exhaust')) {
+    // Twin exhaust pipes with hot-pink tips. Built with the engine bay
+    // (Stage 4) or with the Exhaust Boost (catalog #7, cart part
+    // 'exhaust'). Exhaust Tips (sandbox) or the boost make the tips
+    // larger, flared, brighter, and add flame puffs — the flames scale
+    // up during the 4-second boost (engine.js drives fx.flames).
+    const turbo = hasSb('turbo');
+    const flared = hasSb('exhaust') || has('exhaust');
     for (const x of [-0.28, 0.28]) {
       const p = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.7, 8), dark);
       p.position.set(x, -0.4, 1.05); g.add(p);
@@ -301,13 +289,6 @@ export function buildCartParts(parts = [], P = 0xff007f, Q = 0x00f3ff, opts = {}
         fx.flames.push(flame);
       }
     }
-    // Second glowing pink X on the rear engine cover (Stage 4).
-    const x1 = box(0.45, 0.08, 0.05, m(NEON, 1.8), 0, -0.75, 1.12); x1.rotation.z = 0.785;
-    const x2 = box(0.45, 0.08, 0.05, m(NEON, 1.8), 0, -0.75, 1.12); x2.rotation.z = -0.785;
-  } else {
-    // Stages 0–3: the rear deck carries a covered engine bay — dark,
-    // closed, no pipes yet.
-    box(1.4, 0.22, 0.6, dark, 0, -0.98, 0.55);
   }
   if (hasSb('spoiler')) {
     // Spoiler Wing (sandbox): a wide, low, dark wing on two short struts
@@ -322,17 +303,20 @@ export function buildCartParts(parts = [], P = 0xff007f, Q = 0x00f3ff, opts = {}
   }
   // ---- Pass 3 detail: rivets along the body sides + a soft pink ground
   // glow under the kart so it reads as lit even before the underglow.
-  // Neon Underglow (sandbox part, or the BUILD 0.06 story reward lit in
-  // the Neon Void) makes the glow pool bigger and brighter, and adds a real
-  // pink point light under the cart so the track ahead is lit, not just
-  // the disc. The two sources never double up — one glow, either way.
+  // Neon Underglow (sandbox part, or the catalog purchase — bought with
+  // Chaos Coins, toggled on/off) makes the glow pool bigger and brighter,
+  // and adds a real pink point light under the cart so the track ahead is
+  // lit, not just the disc. The two sources never double up — one glow,
+  // either way. The glow only shows when the underglow is ON
+  // (opts.underglowOwned && opts.underglowOn); buying it does not force
+  // it on (Chris, Dec 7).
   for (const sx of [-1, 1]) {
     for (const rz of [-1.9, -1.1, -0.3, 0.4]) {
       const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), steel);
       rivet.position.set(sx * 0.92, -0.95, rz); g.add(rivet);
     }
   }
-  const glow = hasSb('underglow') || !!opts.storyUnderglow;
+  const glow = hasSb('underglow') || !!(opts.underglowOwned && opts.underglowOn);
   const glowMat = new THREE.MeshBasicMaterial({ color: NEON, transparent: true, opacity: glow ? 0.22 : 0.1, blending: THREE.AdditiveBlending, depthWrite: false });
   const glowDisc = new THREE.Mesh(new THREE.CircleGeometry(glow ? 2.6 : 1.5, 28), glowMat);
   glowDisc.rotation.x = -Math.PI / 2; glowDisc.position.set(0, -1.42, -0.6); g.add(glowDisc);

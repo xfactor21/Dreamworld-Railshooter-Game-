@@ -1,14 +1,15 @@
-// Nightmare Town — hidden dev-mode sandbox world (Dec 5, 2026).
+// Nightmare Town — free-roam cart-parts hunt world (Dec 5, 2026; opened to
+// all players in BUILD 0.12, Dec 10, 2026).
 //
 // A free-roam driving world built directly into the Dream Engine (Three.js):
 // the workshop go-kart + Ego drive around a ~400m nightmare town, race the
 // outer track ring, walk/drive through 4 bidirectional portals to REAL
-// destinations, and collect 8 hidden cart parts.
+// destinations, and collect 7 hidden cart parts.
 //
-// DEV-MODE ONLY. Nothing here is reachable when dev mode is off: the App
-// only constructs this scene from the dev panel, and the return gates in
-// Dream Central / the Mirror Hub are only built when devSandbox is on.
-// Parts + guide state live under a SEPARATE dev key
+// REACHABLE two ways: the pink NIGHTMARE TOWN door in the Dream Central
+// tavern (every player, both doors open) and the dev panel's SANDBOX
+// shortcut. The return gates in Dream Central / the Mirror Hub are still
+// dev-only. Parts + guide state live under a SEPARATE key
 // ('dreamworld-sandbox-dev-v1') — the main save ('dreamworld-save-v1') is
 // never touched.
 //
@@ -91,13 +92,13 @@ export const SANDBOX_PORTALS = [
   { id: 'realworld', label: 'REAL WORLD', sub: 'placeholder — win to unlock', color: 0xffffff, hex: '#ffffff', pos: [-172, 0] },
 ];
 
-/** The 8 hidden parts (map numbers in the reference sheet). */
+/** The 7 hidden parts (map numbers in the reference sheet). (Was 8 — the
+ * Headlight Orb is GONE with the lantern, removed in 0.12.) */
 export const SANDBOX_PARTS = [
   { id: 'turbo', name: 'Turbo Engine', desc: 'More top speed on the track', pos: [0, -44], y: 1.6 },
   { id: 'underglow', name: 'Neon Underglow', desc: 'Glow + a small speed shimmer', pos: [-150, 5], y: 1.6 },
   { id: 'tires', name: 'Racing Tires', desc: 'Better grip, tighter drift', pos: [14, -140], y: 1.6 },
   { id: 'spoiler', name: 'Spoiler Wing', desc: 'Downforce, steadier at speed', pos: [62, -10], y: 3.2 },
-  { id: 'headlight', name: 'Headlight Orb', desc: 'Brighter light, see further in fog', pos: [45, 41], y: 1.6 },
   { id: 'rims', name: 'Chrome Rims', desc: 'Style + a little handling', pos: [7, 103], y: 1.6 },
   { id: 'exhaust', name: 'Exhaust Tips', desc: 'More acceleration off the line', pos: [0, -185], y: 1.6 },
   { id: 'shield', name: 'Shield Booster', desc: 'Stronger shield, longer boost', pos: [-146, 0], y: 1.6 },
@@ -110,7 +111,7 @@ const RESERVED_SPOTS = [
 
 /** BUILD 0.08 — Chaos Coin clusters: 10 clusters x 5 coins = 50 coins,
  * scattered at named spots so the town has something to hunt besides the
- * 8 parts. Coins persist under the dev key (separate from the main save);
+ * 7 parts. Coins persist under the dev key (separate from the main save);
  * the wishing well spends one. Cluster names show in the +5 toast. */
 const COIN_CLUSTERS = [
   { name: 'Plaza NE corner', pos: [16, -16] },
@@ -157,9 +158,6 @@ function buildPartShape(id) {
     const w = M(new THREE.BoxGeometry(1.5, 0.08, 0.45), dark(0x1c1426, 0.35), [0, 0.25, 0]);
     g.add(w, M(new THREE.BoxGeometry(1.5, 0.06, 0.06), pink, [0, 0.25, -0.24]));
     g.add(M(new THREE.BoxGeometry(0.08, 0.35, 0.4), steel, [-0.6, 0.05, 0]), M(new THREE.BoxGeometry(0.08, 0.35, 0.4), steel, [0.6, 0.05, 0]));
-  } else if (id === 'headlight') {
-    g.add(M(new THREE.SphereGeometry(0.42, 16, 12), new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xffe08a, emissiveIntensity: 2.2, roughness: 0.2 })));
-    g.add(M(new THREE.TorusGeometry(0.45, 0.05, 8, 24), chrome, [0, 0, 0]));
   } else if (id === 'rims') {
     g.add(M(new THREE.TorusGeometry(0.55, 0.1, 8, 28), chrome, [0, 0, 0]));
     for (let i = 0; i < 5; i++) g.add(M(new THREE.BoxGeometry(1.0, 0.09, 0.09), chrome, [0, 0, 0], [0, 0, (i / 5) * Math.PI]));
@@ -643,7 +641,7 @@ export class SandboxScene {
   }
 
   // ---- BUILD 0.08 — portal approaches: a stone approach + flanking
-  // lanterns so each gate reads as a real doorway you walk through,
+  // glow posts so each gate reads as a real doorway you walk through,
   // not a floating ring in a field.
   _buildPortalApproaches() {
     for (const p of SANDBOX_PORTALS) {
@@ -653,7 +651,7 @@ export class SandboxScene {
       const ry = Math.atan2(dx, dz);
       const slab = M(new THREE.BoxGeometry(5, 0.08, 13), new THREE.MeshStandardMaterial({ color: 0x2e2140, roughness: 0.9 }), [px + dx * 7, 0.05, pz + dz * 7], [0, ry, 0]);
       this.scene.add(slab);
-      // Two lantern posts flanking the approach start.
+      // Two glow posts flanking the approach start.
       const perp = [-dz, dx];
       for (const s of [-1, 1]) {
         const lx = px + dx * 12 + perp[0] * 2.6 * s, lz = pz + dz * 12 + perp[1] * 2.6 * s;
@@ -953,7 +951,7 @@ export class SandboxScene {
     // Dispose the old cart's GPU resources before clearing it.
     this.cartGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((mm) => { if (mm.map) mm.map.dispose(); mm.dispose(); }); });
     this.cartGroup.clear();
-    const parts = buildCartParts(['frame', 'wheels', 'lantern', 'brake', 'shield', 'engine'], PINK_DK, CYAN, { baseCart: true, sandboxParts: [...this.collected] });
+    const parts = buildCartParts(['frame', 'wheels', 'brake', 'shield', 'engine'], PINK_DK, CYAN, { baseCart: true, sandboxParts: [...this.collected] });
     this.cartGroup.add(parts);
     this.cartFx = parts.userData.fx || {};
     const ego = buildSeatedEgo();
@@ -1012,7 +1010,7 @@ export class SandboxScene {
     this.shieldCharges = 1; this.shieldRechargeT = 0;
     this._refreshShield();
     this._rebuildCart();
-    if (this.cb.onMessage) this.cb.onMessage('Sandbox parts cleared — the hunt starts over (0/8).');
+    if (this.cb.onMessage) this.cb.onMessage('Sandbox parts cleared — the hunt starts over (0/7).');
   }
 
   // ---- Real World placeholder room (the real scene does not exist yet).
@@ -1158,7 +1156,7 @@ export class SandboxScene {
     if (this.cb.onPart) this.cb.onPart({ id: p.id, name: p.name, desc: p.desc, found: this.collected.size, total: SANDBOX_PARTS.length });
     if (this.collected.size === SANDBOX_PARTS.length) {
       try { this.audio.playChime(); } catch { /* no audio */ }
-      if (this.cb.onMessage) this.cb.onMessage('All 8 parts found — the cart builder will love these.');
+      if (this.cb.onMessage) this.cb.onMessage('All 7 parts found — the cart builder will love these.');
     }
   }
   _enterRoom() {

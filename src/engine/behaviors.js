@@ -52,10 +52,19 @@ registerBehavior('boss', {
 registerBehavior('diver', {   // kamikaze: creeps in and explodes on contact
   update(e, en, u, dt, dist) {
     if (e.dev && e.dev.noAttack) { orbitAnchor(e, en, u); return; }
-    if (u.diving || dist < 26) {
+    // BUILD 0.12 (playtest §1.3): telegraph the dive — under 32u the role
+    // ring flashes white/orange so the player sees it coming; the dive
+    // itself starts under 22u (was 26, with no warning at all).
+    if (u.diving || dist < 22) {
       u.diving = true; u.ring.material.color.setHex(0xffffff);
       u.body.applyForce(e._leadPoint(en.position, 10).sub(en.position).normalize().multiplyScalar(16 * u.body.mass));
       if (dist < 2.6) { e._playerHit(u.dmg, 'KAMIKAZE IMPACT!', en.position); e._killEnemy(en, false); return true; }
-    } else orbitAnchor(e, en, u);
+    } else if (dist < 32) {
+      u.ring.material.color.setHex(Math.sin(e.clock.elapsedTime * 10) > 0 ? 0xffffff : 0xff8800);
+      orbitAnchor(e, en, u);
+    } else {
+      u.ring.material.color.setHex(0xff8800);
+      orbitAnchor(e, en, u);
+    }
   },
 });

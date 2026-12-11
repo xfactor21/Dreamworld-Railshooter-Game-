@@ -13,7 +13,7 @@
 // screen, or Shift+D — only while dev mode is on. Normal players never see
 // any of it.
 export const DEV_KEY = 'dreamworld-dev-v1';
-export const DEV_TAP_COUNT = 5;      // taps on the settings icon to toggle dev mode
+export const DEV_TAP_COUNT = 5;      // taps on the title wordmark to toggle dev mode
 export const DEV_TAP_WINDOW_MS = 3000; // ...within this many milliseconds
 export const DEFAULT_DEV = {
   enabled: false,      // master switch — everything below is inert while false
@@ -22,7 +22,7 @@ export const DEFAULT_DEV = {
   skipDialogue: false, // hide dialogue banners + voice clips (Narrator still runs its timers)
   god: false,          // invincible on the rail
   noAttack: false,     // enemies do not attack or engage — they just exist / move; observe mode; separate from god mode
-  autoPlay: false,     // auto-fire + god + boss assist: the level plays itself
+  autoPlay: false,     // auto-aim + auto-fire (dev harness only) + god + boss assist: the level plays itself
   speed: 1,            // game speed multiplier (1x / 2x / 4x / 8x)
 };
 export const DEV_SPEEDS = [1, 2, 4, 8];

@@ -77,5 +77,40 @@ export function buildGrinningHatPhantom() {
   inner.scale.setScalar(TARGET_HEIGHT / Math.max(_size.y, 1e-6));
   const wrap = new THREE.Group();
   wrap.add(inner);
+  // BUILD 0.12 — the GLB is dark-on-dark (the old procedural face was
+  // bright: glowing pink eyes, huge grin, halo). Brighten WITHOUT touching
+  // the model: clone each material first (shared materials would compound
+  // the decoy dimming), lift dark untextured materials' emissive so the
+  // model glows in its own colours, hang a pink point light IN FRONT of
+  // the face (the model faces +Z; a centred light would only light its
+  // inside) so it reads at range in the fog, and add a glow halo disc
+  // behind it like the procedural face had. The light is tagged so decoys
+  // can kill it (see _spawnDecoys).
+  c.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const fresh = mats.map((m) => {
+      if (!m) return m;
+      const nm = m.clone();
+      // Only lift untextured materials (colour-driven): textured ones get
+      // their colour from the map, and a white emissive would wash them out.
+      if (nm.emissive && !nm.map && nm.emissiveIntensity != null && nm.emissiveIntensity < 0.25) {
+        nm.emissive.copy(nm.color || new THREE.Color(0xffffff));
+        nm.emissiveIntensity = 0.55;
+      }
+      return nm;
+    });
+    o.material = Array.isArray(o.material) ? fresh : fresh[0];
+  });
+  const halo = new THREE.Mesh(
+    new THREE.CircleGeometry(3.2, 28),
+    new THREE.MeshBasicMaterial({ color: 0xff2fd6, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  halo.position.set(0, 0, -0.5);
+  wrap.add(halo);
+  const light = new THREE.PointLight(0xff2fd6, 35, 16, 2);
+  light.position.set(0, 0.5, 4.5);
+  light.userData.phantomLight = true;
+  wrap.add(light);
   return wrap;
 }

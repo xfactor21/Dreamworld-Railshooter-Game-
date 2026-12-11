@@ -115,8 +115,10 @@ const quest1 = {
   objectives: [
     { id: 'wheels', type: 'collect', count: 4, label: 'Find 4 cart wheels', item: { shape: 'wheel' }, unlocks: 'cart-base' },
     { id: 'doorknob', type: 'talk', label: 'Talk to the Doorknob', requires: ['wheels'], npc: { name: 'The Doorknob' }, at: [[-14, -8]] },
-    { id: 'lantern', type: 'collect', label: 'Find the lantern', requires: ['doorknob'], item: { shape: 'lamp' }, unlocks: 'ability-lantern' },
-    { id: 'cart', type: 'activate', label: 'Assemble the cart', requires: ['wheels', 'lantern'], at: [[11.5, 0]] },
+    // BUILD 0.12 — the lantern objective is GONE (the lantern was scrapped
+    // Dec 6 and removed entirely in 0.12; the neon IS the lantern). The
+    // cart assembles straight off the wheels + the Doorknob's word.
+    { id: 'cart', type: 'activate', label: 'Assemble the cart', requires: ['wheels'], at: [[11.5, 0]] },
     signObj(1),
   ],
   story: { speakers: SPEAKERS, minGap: 3, lines: [
@@ -131,16 +133,15 @@ const quest1 = {
     { id: 'n1-wheel-3', hold: 4.6, when: { type: 'pickup', item: 'wheels', count: 3 }, speaker: 'ego', text: 'Three. One more and this is a cart.' },
     { id: 'n1-wheel-4', hold: 4.9, when: { type: 'objective', id: 'wheels' }, priority: 2, speaker: 'ego', text: 'Four. Every wheel. Now build the thing.' },
     { id: 'n1-door-locked', hold: 3.6, when: { type: 'locked', id: 'doorknob' }, repeat: true, cooldown: 10, cycle: true, speaker: 'ego', text: ['The doorknob is staring at me. Wheels first.', "I'm not talking to a doorknob with empty hands."] },
-    { id: 'n1-door-talk', when: { type: 'talk', npc: 'doorknob' }, priority: 2, queue: true, beats: [B('doorknob', 'Turn me and I will tell you a secret.', 3.4), B('ego', "I'm not turning you.", 2), B('doorknob', 'Then for free: the lantern hangs where the dream thins. Past the mushrooms. Do not trust the cards.', 7.3)] },
+    { id: 'n1-door-talk', when: { type: 'talk', npc: 'doorknob' }, priority: 2, queue: true, beats: [B('doorknob', 'Turn me and I will tell you a secret.', 3.4), B('ego', "I'm not turning you.", 2), B('doorknob', 'Then for free: the dream pays in Chaos Coins. Spend them wisely — the cart is the only thing that listens down here.', 7.3)] },
     // Queued behind n1-door-talk (same talk trigger): once he has told Ego
-    // where the lantern is, he describes the layer below. queue:true is what
-    // lets both lines share one talk instead of the second being dropped.
+    // about the Chaos Coins, he describes the layer below. queue:true is
+    // what lets both lines share one talk instead of the second being
+    // dropped. (The old line pointed Ego at a lantern — removed in 0.12.)
     { id: 'n1-door-next', hold: 6.2, when: { type: 'talk', npc: 'doorknob' }, priority: 2, queue: true, speaker: 'doorknob', text: 'The Burrow Floor. Pink mushrooms, card knights, and the Automaton, wound up tight.' },
-    { id: 'n1-door-done', hold: 4.3, when: { type: 'objective', id: 'doorknob' }, speaker: 'ego', text: 'Past the mushrooms. Do not trust the cards. Great.' },
-    { id: 'n1-lantern', hold: 4.1, when: { type: 'pickup', item: 'lantern' }, priority: 2, speaker: 'ego', text: 'Light. The first real light I have seen down here.' },
+    { id: 'n1-door-done', hold: 4.3, when: { type: 'objective', id: 'doorknob' }, speaker: 'ego', text: 'Chaos Coins. Spend them wisely. Great.' },
     idle(1, 'wheels', ['Something round is humming in the dark. Find it.', 'Wheels. Look for the glow.', "The cart won't build itself. Probably."], 4.1),
     idle(1, 'doorknob', ['The doorknob is waiting. Go and talk to it.', 'Somewhere a door handle is very pleased with itself.'], 4.3),
-    idle(1, 'lantern', ['Past the mushrooms, it said.', 'A warm light, somewhere. Follow the glow.'], 3.4),
     idle(1, 'cart', ['Everything is here. Build the cart.', 'The cart is waiting. So is the dark.', 'Three X marks are glowing out there. The universe wants me to look. Before I build?'], 5.9),
     { id: 'n1-done', when: { type: 'questComplete' }, priority: 3, beats: [B('ego', 'It is ugly. It rolls. It is mine.', 3.6), B('chris', 'The first piece of the way home.', 3)] },
   ] },
@@ -154,10 +155,11 @@ const quest2 = {
     { id: 'doorknob', type: 'talk', optional: true, label: 'Talk to the Doorknob', npc: { name: 'The Doorknob' }, at: [[14, 10]] },
     { id: 'beacon', type: 'reach', label: 'Reach the beacon', requires: ['coils'], at: [[0, -16]] },
     { id: 'lever', type: 'collect', label: 'Find the brake lever', requires: ['beacon'], item: { shape: 'lever' }, unlocks: 'ability-brake' },
-    // BUILD 0.06 — fitting the new parts in the Neon Void also lights the
-    // kart's neon underglow (story reward, main progression — not the
-    // dev-mode Nightmare Town part). Granted here and on questComplete.
-    { id: 'cart', type: 'activate', label: 'Fit the new parts', requires: ['lever'], at: [[11.5, 0]], unlocks: 'neon-underglow' },
+    // BUILD 0.06 fitted the new parts here. The neon underglow used to be
+    // a free story reward granted by this objective — BUILD 0.12 makes it
+    // a catalog purchase instead (100 Chaos Coins, toggleable), so no
+    // unlocks here anymore; the player buys it in the garage.
+    { id: 'cart', type: 'activate', label: 'Fit the new parts', requires: ['lever'], at: [[11.5, 0]] },
     signObj(2),
   ],
   story: { speakers: SPEAKERS, minGap: 3, lines: [
