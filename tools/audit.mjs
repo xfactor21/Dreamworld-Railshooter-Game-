@@ -22,5 +22,21 @@ check(!/GEMINI|openai|anthropic/i.test(schema), "no AI keys/features in schema")
 const logic = readFileSync("packages/game-logic/src/index.ts", "utf8");
 check(!/id: "[^"]*lantern/.test(logic), "0.12: no lantern upgrade/part in catalogs");
 check(logic.includes("enemyCount: 42") && logic.includes("durationSec: 4"), "0.12 wave counts + exhaust 4s present");
+// Wonderland model streaming gate (0.14): optimized GLBs, lazy-loaded by proximity.
+{
+  const dir = join("apps", "dreamworld", "public", "models", "wonderland");
+  const need = ["card-knight-sentry","card-knight-spades","neon-royal-teapot","cheshire-hq","mad-hatter-brute","red-queen","alice-b","xfactor"];
+  let total = 0;
+  for (const n of need) {
+    const f = join(dir, n + ".glb");
+    const ok = existsSync(f); check(ok, `model ${n}.glb present`);
+    if (ok) { const s = statSync(f).size; total += s; check(s < 3_500_000, `model ${n} ${(s/1e6).toFixed(2)}MB < 3.5MB`); }
+  }
+  check(total < 18_000_000, `wonderland models total ${(total/1e6).toFixed(1)}MB < 18MB streamed (not initial)`);
+  const app = readFileSync(join("apps","dreamworld","src","App.tsx"), "utf8");
+  for (const token of ["red-queen","alice-b","Caged_Idle","card-knight-spades","mad-hatter-brute","cheshire-hq","neon-royal-teapot"])
+    check(app.includes(token), `game wires ${token}`);
+}
+
 console.log(fail ? `AUDIT FAIL (${fail})` : "AUDIT PASS");
 process.exit(fail ? 1 : 0);

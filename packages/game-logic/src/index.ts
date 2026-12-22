@@ -269,3 +269,309 @@ export function migrateDreamSave(raw: unknown): DreamSave {
     equippedParts: Array.isArray(o.equippedParts) ? o.equippedParts as string[] : [],
     cartStage: typeof o.cartStage === "number" ? o.cartStage : 1 };
 }
+
+// ---------- Phase 3-5: Wonderland encounters (structural, schema-free) ----------
+/** Mirrors @dreamworld/schema EncounterDef without a package dependency, so
+ *  game-logic stays pure/standalone; schema objects satisfy this shape. */
+export interface EncounterLike {
+  id: string; kind: string; name: string; role: "enemy" | "mini-boss" | "boss" | "cameo";
+  hostile: boolean; at: number; altitude: number; scale: number; hp: number;
+  locomotion: "ground" | "air" | "air-ground"; patrolRadius: number; patrolPeriodSec: number;
+}
+export interface PlannedEncounter<T extends EncounterLike = EncounterLike> {
+  encounter: T; order: number; triggerSec: number; triggerDistanceU: number;
+  wakeSec: number; isBoss: boolean; isCameo: boolean;
+}
+/** Sort by rail progress and stamp trigger/wake times for the ride timeline. */
+export function planEncounters<T extends EncounterLike>(encounters: readonly T[],
+  opts: { durationSec: number; trackLengthU: number; wakeLeadSec?: number }): PlannedEncounter<T>[] {
+  const lead = opts.wakeLeadSec ?? 6;
+  return [...encounters].sort((a, b) => a.at - b.at).map((encounter, order) => {
+    const triggerSec = encounter.at * opts.durationSec;
+    return { encounter, order, triggerSec, triggerDistanceU: encounter.at * opts.trackLengthU,
+      wakeSec: Math.max(0, triggerSec - lead),
+      isBoss: encounter.role === "boss", isCameo: encounter.role === "cameo" };
+  });
+}
+export function encounterPlanSummary(plan: readonly PlannedEncounter[]):
+  { total: number; hostile: number; cameos: number; totalHp: number; bossId: string | null } {
+  return { total: plan.length,
+    hostile: plan.filter(p => p.encounter.hostile).length,
+    cameos: plan.filter(p => p.isCameo).length,
+    totalHp: plan.reduce((s, p) => s + p.encounter.hp, 0),
+    bossId: plan.find(p => p.isBoss)?.encounter.id ?? null };
+}
+/** Logic-level mirror of the schema encounter gates (queen last, Alice
+ *  non-hostile cameo, air/air-ground altitude > 0, hostile scale large). */
+export function validateEncounterPlan(encounters: readonly EncounterLike[]): string[] {
+  const e: string[] = []; const sorted = [...encounters].sort((a, b) => a.at - b.at);
+  for (const x of encounters) {
+    if (x.kind === "alice-caged" && (x.hostile || x.role !== "cameo")) e.push("Alice must be a non-hostile cameo");
+    if (x.locomotion !== "ground" && !(x.altitude > 0)) e.push(`${x.id}: ${x.locomotion} altitude must be > 0`);
+    if (x.hostile && x.scale < 1.6) e.push(`${x.id}: hostile scale must be >= 1.6 (large)`);
+    if (x.hostile && !(x.hp > 0)) e.push(`${x.id}: hostile hp must be > 0`);
+  }
+  const queen = encounters.find(x => x.kind === "red-queen");
+  if (queen && sorted[sorted.length - 1] !== queen) e.push("Red Queen must be the last encounter");
+  return e;
+}
+
+// ---------- Air / ground patrol + gravity settle ----------
+export interface PatrolBody { altitude: number; velocityY: number; grounded: boolean; groundedForSec: number; phaseRad: number; }
+export interface PatrolConfig {
+  locomotion: "ground" | "air" | "air-ground"; baseAltitude: number;
+  patrolRadius: number; patrolPeriodSec: number;
+  gravity?: number; hopVelocity?: number; hoverAmplitude?: number; groundDwellSec?: number;
+}
+export function createPatrolBody(x: Pick<EncounterLike, "altitude" | "locomotion">): PatrolBody {
+  return { altitude: x.altitude, velocityY: 0, grounded: x.locomotion === "ground" || x.altitude <= 0,
+    groundedForSec: 0, phaseRad: 0 };
+}
+/** One deterministic patrol step. Ground: stays settled at 0. Air: hovers
+ *  around baseAltitude. Air-ground: dwells, hops, falls under gravity and
+ *  settles back to exactly altitude 0 / velocityY 0 on landing. */
+export function stepPatrol(body: PatrolBody, cfg: PatrolConfig, dtSec: number):
+  { body: PatrolBody; lateral: number; forward: number; altitude: number } {
+  const b = { ...body }; const gravity = cfg.gravity ?? 22;
+  const period = Math.max(0.1, cfg.patrolPeriodSec);
+  let remaining = Math.max(0, dtSec);
+  while (remaining > 0) { // substep so big frames cannot tunnel through ground
+    const dt = Math.min(remaining, 1 / 30); remaining -= dt;
+    b.phaseRad = (b.phaseRad + (2 * Math.PI * dt) / period) % (2 * Math.PI);
+    if (cfg.locomotion === "ground") { b.altitude = 0; b.velocityY = 0; b.grounded = true; }
+    else if (cfg.locomotion === "air") {
+      const amp = cfg.hoverAmplitude ?? Math.min(1.2, cfg.baseAltitude / 3);
+      b.altitude = Math.max(0.5, cfg.baseAltitude + Math.sin(b.phaseRad * 2) * amp);
+      b.velocityY = Math.cos(b.phaseRad * 2) * amp * (4 * Math.PI / period); b.grounded = false;
+    } else if (b.grounded) {
+      b.altitude = 0; b.velocityY = 0; b.groundedForSec += dt;
+      if (b.groundedForSec >= (cfg.groundDwellSec ?? period / 4)) {
+        b.velocityY = cfg.hopVelocity ?? Math.sqrt(2 * gravity * Math.max(0.1, cfg.baseAltitude));
+        b.grounded = false; b.groundedForSec = 0;
+      }
+    } else {
+      b.velocityY -= gravity * dt; b.altitude += b.velocityY * dt;
+      if (b.altitude <= 0) { b.altitude = 0; b.velocityY = 0; b.grounded = true; b.groundedForSec = 0; }
+    }
+  }
+  return { body: b, lateral: Math.sin(b.phaseRad) * cfg.patrolRadius,
+    forward: Math.cos(b.phaseRad) * cfg.patrolRadius * 0.35, altitude: b.altitude };
+}
+
+// ---------- Boss phases (Red Queen finale) ----------
+export type BossPhase = 0 | 1 | 2 | 3; // 0 = defeated
+export const BOSS_PHASES: Record<Exclude<BossPhase, 0>,
+  { hpAbove: number; speedScale: number; fireScale: number; summons: number; label: string }> = {
+  1: { hpAbove: 2 / 3, speedScale: 1, fireScale: 1, summons: 0, label: "Royal Decree" },
+  2: { hpAbove: 1 / 3, speedScale: 1.25, fireScale: 1.35, summons: 2, label: "Off With Their Wheels" },
+  3: { hpAbove: 0, speedScale: 1.5, fireScale: 1.7, summons: 4, label: "Final Tantrum" },
+};
+export function bossPhaseForHp(hp: number, maxHp: number): BossPhase {
+  if (maxHp <= 0 || hp <= 0) return 0;
+  const f = hp / maxHp;
+  return f > BOSS_PHASES[1].hpAbove ? 1 : f > BOSS_PHASES[2].hpAbove ? 2 : 3;
+}
+/** Returns the new phase only when a hit crosses a threshold, else null. */
+export function bossPhaseTransition(prevHp: number, newHp: number, maxHp: number): BossPhase | null {
+  const a = bossPhaseForHp(prevHp, maxHp), b = bossPhaseForHp(newHp, maxHp);
+  return a === b ? null : b;
+}
+
+// ---------- Dialogue timeline: 37 lines, hint-only, no spoilers ----------
+export type DialogueSpeaker = "xFactor" | "Cheshire" | "Card Sentry" | "Card Spades" | "Mad Teapot" | "Mad Hatter" | "Alice" | "Red Queen";
+export interface DialogueLine { line: number; speaker: DialogueSpeaker; at: number; text: string; cue: string; rewordOwed?: boolean; }
+/** Draft timeline for the Wonderland ride (voice recording is Phase 5 work;
+ *  line 37 reword is still owed, flagged below). Canon: the player builds
+ *  the kart, xFactor rides it; the waking-world tie is hinted, never told. */
+const D = (speaker: DialogueSpeaker, at: number, cue: string, text: string): Omit<DialogueLine, "line"> =>
+  ({ speaker, at, cue, text });
+export const DIALOGUE_TIMELINE: DialogueLine[] = [
+  D("xFactor", 0.01, "ride-start", "Okay. Dream rules: I build the kart, I ride the kart."),
+  D("Cheshire", 0.03, "cheshire-intro", "And such a lovely kart it is, builder."),
+  D("xFactor", 0.05, "cheshire-intro", "You can see it?"),
+  D("Cheshire", 0.07, "cheshire-intro", "I can see where it has been. And where it is going."),
+  D("Card Sentry", 0.11, "sentry-challenge", "Halt! No wheels past the Burrow gate!"),
+  D("xFactor", 0.13, "sentry-challenge", "Then I will go around the gate."),
+  D("Card Sentry", 0.15, "sentry-challenge", "That is... not in the rule book."),
+  D("xFactor", 0.17, "sentry-challenge", "Write it in."),
+  D("Cheshire", 0.20, "sentry-aftermath", "The cards dislike new pages."),
+  D("Card Spades", 0.27, "spades-ambush", "Spades up! The Queen wants that kart stopped!"),
+  D("xFactor", 0.29, "spades-ambush", "She can want. I am still rolling."),
+  D("Cheshire", 0.33, "spades-aftermath", "Careful. Wanting is her favourite weapon."),
+  D("Mad Teapot", 0.44, "teapot-party", "Tea? Tea! You are late for tea!"),
+  D("xFactor", 0.46, "teapot-party", "I am on a rail, teapot."),
+  D("Mad Teapot", 0.48, "teapot-party", "Then have a cup at speed!"),
+  D("xFactor", 0.50, "teapot-party", "That is not how cups work!"),
+  D("Cheshire", 0.54, "teapot-aftermath", "In Wonderland, it is exactly how cups work."),
+  D("Mad Hatter", 0.65, "hatter-riddle", "Why is a kart like a writing desk?"),
+  D("xFactor", 0.68, "hatter-riddle", "Because both of us are going somewhere?"),
+  D("Mad Hatter", 0.71, "hatter-riddle", "Wrong. But interestingly wrong."),
+  D("xFactor", 0.74, "hatter-riddle", "Then tell me the answer."),
+  D("Mad Hatter", 0.76, "hatter-riddle", "I have not the slightest idea."),
+  D("Cheshire", 0.79, "hatter-aftermath", "He never does. That is the riddle."),
+  D("Alice", 0.85, "alice-cage", "Please... the cage only opens from the Queen's side."),
+  D("xFactor", 0.87, "alice-cage", "Hold on. I am coming past her first."),
+  D("Alice", 0.89, "alice-cage", "Then do not let her stop the kart."),
+  D("Cheshire", 0.91, "alice-promise", "A promise, builder. Dreams remember those."),
+  D("Red Queen", 0.95, "queen-finale", "Who dares roll through my Burrow?"),
+  D("xFactor", 0.96, "queen-finale", "xFactor. And this kart is mine. I built it."),
+  D("Red Queen", 0.965, "queen-finale", "Built things can be broken!"),
+  D("xFactor", 0.97, "queen-finale", "Then you will have to catch it."),
+  D("Red Queen", 0.975, "queen-phase-2", "Off with his wheels!"),
+  D("Cheshire", 0.98, "queen-phase-3", "Now, builder. Show her the road you made."),
+  D("Red Queen", 0.985, "queen-defeat", "Impossible! No one outruns the Queen!"),
+  D("xFactor", 0.99, "queen-defeat", "I am not outrunning you. I am finishing the ride."),
+  D("Alice", 0.995, "alice-free", "The cage... it is opening."),
+  { ...D("Cheshire", 1, "closing-hint", "Keep the kart close, builder. Some roads follow you home."), rewordOwed: true },
+].map((l, i) => ({ ...l, line: i + 1 }));
+export const SPOILER_TERMS = ["christopher", "waking world", "real world", "wake up", "you are dreaming"] as const;
+export function validateDialogueTimeline(lines: readonly DialogueLine[] = DIALOGUE_TIMELINE): string[] {
+  const e: string[] = [];
+  if (lines.length !== 37) e.push(`dialogue timeline must have 37 lines, has ${lines.length}`);
+  lines.forEach((l, i) => {
+    if (l.line !== i + 1) e.push(`dialogue line ${i + 1} is numbered ${l.line}`);
+    if (!(l.at >= 0 && l.at <= 1)) e.push(`dialogue line ${l.line} at must be 0..1`);
+    if (i > 0 && l.at < lines[i - 1]!.at) e.push(`dialogue line ${l.line} is out of timeline order`);
+    if (!l.text.trim()) e.push(`dialogue line ${l.line} has no text`);
+    const lower = l.text.toLowerCase();
+    for (const term of SPOILER_TERMS) if (lower.includes(term)) e.push(`dialogue line ${l.line} breaks hint-only canon ("${term}")`);
+  });
+  return e;
+}
+export function dialogueAt(progress: number, lines: readonly DialogueLine[] = DIALOGUE_TIMELINE): DialogueLine | null {
+  let current: DialogueLine | null = null;
+  for (const l of lines) { if (l.at <= progress) current = l; else break; }
+  return current;
+}
+export function dialogueBetween(fromExclusive: number, toInclusive: number,
+  lines: readonly DialogueLine[] = DIALOGUE_TIMELINE): DialogueLine[] {
+  return lines.filter(l => l.at > fromExclusive && l.at <= toInclusive);
+}
+
+// ---------- Coop messages + BroadcastChannel transport (Phase 5) ----------
+/** Local coop first: BroadcastChannel syncs tabs/windows on one device.
+ *  This is NOT internet multiplayer — a network transport implements the
+ *  same CoopTransport interface later without changing message validation. */
+export const COOP_MESSAGE_TYPES = ["hello", "state", "shot", "encounter-hit", "boss-phase", "dialogue", "ping", "pong", "bye"] as const;
+export type CoopMessageType = typeof COOP_MESSAGE_TYPES[number];
+export interface CoopPayloads {
+  hello: { name: string }; state: { progress: number; hp: number };
+  shot: { targetId: string }; "encounter-hit": { encounterId: string; damage: number };
+  "boss-phase": { phase: BossPhase }; dialogue: { line: number };
+  ping: { nonce: string }; pong: { nonce: string }; bye: Record<string, never>;
+}
+export type CoopMessage = { [T in CoopMessageType]: {
+  v: 1; type: T; room: string; senderId: string; seq: number; sentAt: number; payload: CoopPayloads[T];
+} }[CoopMessageType];
+const ROOM_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export function coopChannelName(room: string): string {
+  if (!ROOM_RE.test(room)) throw new Error(`invalid coop room "${room}" (lowercase letters, digits, dashes, <=32)`);
+  return `dreamworld-coop-${room}`;
+}
+export function validateCoopMessage(raw: unknown): { ok: true; message: CoopMessage } | { ok: false; errors: string[] } {
+  const e: string[] = []; const o = raw as Record<string, unknown> | null;
+  if (!o || typeof o !== "object") return { ok: false, errors: ["message must be an object"] };
+  if (o.v !== 1) e.push("v must be 1");
+  if (!(COOP_MESSAGE_TYPES as readonly string[]).includes(o.type as string)) e.push(`unknown type ${String(o.type)}`);
+  if (typeof o.room !== "string" || !ROOM_RE.test(o.room)) e.push("room invalid");
+  if (typeof o.senderId !== "string" || !o.senderId || o.senderId.length > 64) e.push("senderId required (<=64 chars)");
+  if (!Number.isInteger(o.seq) || (o.seq as number) < 0) e.push("seq must be an integer >= 0");
+  if (typeof o.sentAt !== "number" || !Number.isFinite(o.sentAt) || o.sentAt <= 0) e.push("sentAt must be a positive timestamp");
+  const p = o.payload as Record<string, unknown> | null;
+  if (!p || typeof p !== "object") e.push("payload must be an object");
+  else switch (o.type) {
+    case "hello": if (typeof p.name !== "string" || !p.name) e.push("hello payload.name required"); break;
+    case "state":
+      if (typeof p.progress !== "number" || p.progress < 0 || p.progress > 1) e.push("state payload.progress must be 0..1");
+      if (typeof p.hp !== "number" || p.hp < 0) e.push("state payload.hp must be >= 0"); break;
+    case "shot": if (typeof p.targetId !== "string" || !p.targetId) e.push("shot payload.targetId required"); break;
+    case "encounter-hit":
+      if (typeof p.encounterId !== "string" || !p.encounterId) e.push("encounter-hit payload.encounterId required");
+      if (typeof p.damage !== "number" || !(p.damage > 0)) e.push("encounter-hit payload.damage must be > 0"); break;
+    case "boss-phase": if (![0, 1, 2, 3].includes(p.phase as number)) e.push("boss-phase payload.phase must be 0..3"); break;
+    case "dialogue": if (!Number.isInteger(p.line) || (p.line as number) < 1 || (p.line as number) > 37) e.push("dialogue payload.line must be 1..37"); break;
+    case "ping": case "pong": if (typeof p.nonce !== "string" || !p.nonce) e.push(`${o.type} payload.nonce required`); break;
+  }
+  return e.length ? { ok: false, errors: e } : { ok: true, message: o as unknown as CoopMessage };
+}
+export function createCoopMessage<T extends CoopMessageType>(type: T, room: string, senderId: string,
+  seq: number, payload: CoopPayloads[T], sentAt: number = Date.now()): CoopMessage {
+  const msg = { v: 1, type, room, senderId, seq, sentAt, payload } as CoopMessage;
+  const check = validateCoopMessage(msg);
+  if (!check.ok) throw new Error("invalid coop message: " + check.errors.join("; "));
+  return msg;
+}
+export interface CoopTransport {
+  readonly room: string; readonly droppedInvalid: number;
+  post(message: CoopMessage): void;
+  subscribe(handler: (message: CoopMessage) => void): () => void;
+  close(): void;
+}
+export interface BroadcastChannelLike {
+  postMessage(data: unknown): void; close(): void;
+  addEventListener(type: "message", handler: (ev: { data: unknown }) => void): void;
+  removeEventListener(type: "message", handler: (ev: { data: unknown }) => void): void;
+}
+export class BroadcastChannelCoopTransport implements CoopTransport {
+  readonly room: string; droppedInvalid = 0;
+  private channel: BroadcastChannelLike;
+  private handlers = new Set<(m: CoopMessage) => void>();
+  private onMessage = (ev: { data: unknown }) => {
+    const check = validateCoopMessage(ev.data);
+    if (!check.ok || check.message.room !== this.room) { this.droppedInvalid++; return; }
+    for (const h of this.handlers) h(check.message);
+  };
+  constructor(room: string, factory?: (name: string) => BroadcastChannelLike) {
+    this.room = room;
+    const name = coopChannelName(room);
+    const make = factory ?? ((n: string) => {
+      const BC = (globalThis as { BroadcastChannel?: new (name: string) => BroadcastChannelLike }).BroadcastChannel;
+      if (!BC) throw new Error("BroadcastChannel unavailable in this runtime — use MemoryCoopHub or a network transport");
+      return new BC(n);
+    });
+    this.channel = make(name);
+    this.channel.addEventListener("message", this.onMessage);
+  }
+  post(message: CoopMessage): void {
+    const check = validateCoopMessage(message);
+    if (!check.ok) throw new Error("refusing to post invalid coop message: " + check.errors.join("; "));
+    if (message.room !== this.room) throw new Error(`message room ${message.room} != transport room ${this.room}`);
+    this.channel.postMessage(message);
+  }
+  subscribe(handler: (m: CoopMessage) => void): () => void {
+    this.handlers.add(handler); return () => { this.handlers.delete(handler); };
+  }
+  close(): void { this.channel.removeEventListener("message", this.onMessage); this.channel.close(); this.handlers.clear(); }
+}
+/** In-process hub with BroadcastChannel semantics (no echo to sender) for
+ *  tests and single-page coop simulation. */
+export class MemoryCoopHub {
+  private peers = new Set<MemoryCoopTransport>();
+  createTransport(room: string): CoopTransport {
+    coopChannelName(room); // validates room
+    const t = new MemoryCoopTransport(room, this); this.peers.add(t); return t;
+  }
+  deliver(from: MemoryCoopTransport, message: CoopMessage): void {
+    for (const peer of this.peers) if (peer !== from && peer.room === message.room) peer.receive(message);
+  }
+  release(t: MemoryCoopTransport): void { this.peers.delete(t); }
+}
+class MemoryCoopTransport implements CoopTransport {
+  droppedInvalid = 0;
+  private handlers = new Set<(m: CoopMessage) => void>();
+  constructor(readonly room: string, private hub: MemoryCoopHub) {}
+  post(message: CoopMessage): void {
+    const check = validateCoopMessage(message);
+    if (!check.ok) throw new Error("refusing to post invalid coop message: " + check.errors.join("; "));
+    this.hub.deliver(this, structuredClone(message));
+  }
+  receive(message: CoopMessage): void {
+    const check = validateCoopMessage(message);
+    if (!check.ok) { this.droppedInvalid++; return; }
+    for (const h of this.handlers) h(check.message);
+  }
+  subscribe(handler: (m: CoopMessage) => void): () => void {
+    this.handlers.add(handler); return () => { this.handlers.delete(handler); };
+  }
+  close(): void { this.hub.release(this); this.handlers.clear(); }
+}
