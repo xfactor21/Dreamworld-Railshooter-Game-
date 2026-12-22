@@ -21,10 +21,10 @@ describe("Dreamworld manifest", () => {
   });
 });
 
-describe("0.14.0 Wonderland Night 1", () => {
+describe("0.15.0 Wonderland Night 1", () => {
   const n1 = () => DREAMWORLD_PROJECT.levels.find(l => l.id === "night-1")!;
-  it("build 0.14.0, track >=4x old ~222u (~960u), duration ~480", () => {
-    expect(DREAMWORLD_PROJECT.build).toBe("0.14.0");
+  it("build 0.15.0, track >=4x old ~222u (~960u), duration ~480", () => {
+    expect(DREAMWORLD_PROJECT.build).toBe("0.15.0");
     expect(trackLength(n1().trackPoints)).toBeGreaterThanOrEqual(4 * 222);
     expect(trackLength(n1().trackPoints)).toBeGreaterThan(950);
     expect(n1().durationSec).toBe(480);
@@ -87,7 +87,7 @@ describe("0.14.0 Wonderland Night 1", () => {
     (v1.levels as { durationSec: number }[])[1]!.durationSec = 180;
     const m = migrateProject(v1);
     expect(validateProject(m)).toEqual([]);
-    expect(m.build).toBe("0.14.0");
+    expect(m.build).toBe("0.15.0");
     expect(trackLength(m.levels[1]!.trackPoints)).toBeGreaterThan(950);
   });
 });

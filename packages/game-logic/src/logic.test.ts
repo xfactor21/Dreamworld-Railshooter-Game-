@@ -184,3 +184,131 @@ describe("coop messages + transports", () => {
     expect(seen).toEqual(["b:boss-phase"]);
   });
 });
+
+import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, generateJoinCode, normalizeJoinCode, isValidJoinCode,
+  formatJoinCode, coopRoomForJoinCode, AIM_MODES, DEFAULT_P1_AIM_MODE, toggleAimMode, resolveAimTarget,
+  HEARTBREAKER_MORTAR, canUseWeapon, splashDamage, mortarChargeFraction, mortarCooldownLeft, isMortarReady,
+  createCoopSharedState, mergeCoopSharedState, COOP_MESSAGE_TYPES, mulberry32 } from "./index";
+
+describe("online coop join codes", () => {
+  it("generates 6 unambiguous chars, deterministic under a seeded rng", () => {
+    expect(JOIN_CODE_LENGTH).toBe(6);
+    expect(JOIN_CODE_ALPHABET).not.toMatch(/[01OIL]/);
+    const a = generateJoinCode(mulberry32(42));
+    expect(a).toHaveLength(6);
+    expect([...a].every(c => JOIN_CODE_ALPHABET.includes(c))).toBe(true);
+    expect(generateJoinCode(mulberry32(42))).toBe(a);
+    for (let seed = 0; seed < 200; seed++) expect(isValidJoinCode(generateJoinCode(mulberry32(seed)))).toBe(true);
+    expect(generateJoinCode(() => 0)).toBe("AAAAAA");
+    expect(generateJoinCode(() => 0.999999)).toBe("999999");
+  });
+  it("normalizes case/separators, rejects ambiguous or wrong-length codes", () => {
+    expect(normalizeJoinCode("abc-def")).toBe("ABCDEF");
+    expect(normalizeJoinCode(" abc def ")).toBe("ABCDEF");
+    expect(normalizeJoinCode("ABCDEF")).toBe("ABCDEF");
+    for (const bad of ["ABCDE", "ABCDEFG", "ABCDE0", "ABCDEO", "ABCDE1", "ABCDEI", "ABCDEL", "", 123456, null, undefined])
+      expect(normalizeJoinCode(bad)).toBeNull();
+    expect(formatJoinCode("abcdef")).toBe("ABC-DEF");
+    expect(formatJoinCode("nope!")).toBeNull();
+    expect(coopRoomForJoinCode("ABC-DEF")).toBe("join-abcdef");
+    expect(coopChannelName(coopRoomForJoinCode("ABCDEF")!)).toBe("dreamworld-coop-join-abcdef");
+    expect(coopRoomForJoinCode("bad")).toBeNull();
+  });
+});
+describe("P1 aim modes + Heartbreaker Mortar", () => {
+  it("auto locks nearest, manual locks only the pointed target", () => {
+    expect(AIM_MODES).toEqual(["auto", "manual"]);
+    expect(DEFAULT_P1_AIM_MODE).toBe("manual");
+    expect(toggleAimMode("auto")).toBe("manual"); expect(toggleAimMode("manual")).toBe("auto");
+    expect(resolveAimTarget("auto", "pointed", "nearest")).toBe("nearest");
+    expect(resolveAimTarget("manual", "pointed", "nearest")).toBe("pointed");
+    expect(resolveAimTarget("manual", null, "nearest")).toBeNull();
+  });
+  it("mortar def: P2-only coop, 120 dmg, 2.4s cooldown, 9u AoE, charge", () => {
+    expect(HEARTBREAKER_MORTAR).toMatchObject({ id: "heartbreaker-mortar", name: "Heartbreaker Mortar",
+      damage: 120, cooldownSec: 2.4, aoeRadius: 9, coopOnly: true, allowedRoles: ["p2"] });
+    expect(HEARTBREAKER_MORTAR.chargeSec).toBeGreaterThan(0);
+    expect(canUseWeapon("p2", "heartbreaker-mortar", true)).toBe(true);
+    expect(canUseWeapon("p1", "heartbreaker-mortar", true)).toBe(false);
+    expect(canUseWeapon("p2", "heartbreaker-mortar", false)).toBe(false);
+    expect(canUseWeapon("p1", "primary", false)).toBe(true);
+    expect(canUseWeapon("p2", "primary", true)).toBe(true);
+    expect(canUseWeapon("p2", "railgun", true)).toBe(false);
+  });
+  it("splash falls off linearly to 0 at the edge and scales with charge", () => {
+    expect(splashDamage(0)).toBe(120);
+    expect(splashDamage(4.5)).toBe(60);
+    expect(splashDamage(9)).toBe(0);
+    expect(splashDamage(12)).toBe(0);
+    expect(splashDamage(-1)).toBe(0);
+    expect(splashDamage(0, 0.5)).toBe(60);
+    expect(splashDamage(0, 2)).toBe(120); // charge clamped
+    expect(mortarChargeFraction(0)).toBe(0);
+    expect(mortarChargeFraction(HEARTBREAKER_MORTAR.chargeSec / 2)).toBeCloseTo(0.5);
+    expect(mortarChargeFraction(99)).toBe(1);
+    expect(isMortarReady(null, 0)).toBe(true);
+    expect(isMortarReady(10, 12)).toBe(false);
+    expect(isMortarReady(10, 12.4)).toBe(true);
+    expect(mortarCooldownLeft(10, 11)).toBeCloseTo(1.4);
+  });
+});
+describe("coop shared state (host-authoritative merge)", () => {
+  it("defaults, sanitizes, host rev wins, stale host dropped, guest cannot overwrite", () => {
+    const local = createCoopSharedState("host-a", { rev: 5, progress: 0.4, hp: 80, coins: 30,
+      enemies: [{ id: "queen", hp: 500, maxHp: 900 }] });
+    expect(local).toMatchObject({ started: false, p2Connected: false, aimMode: "manual", bossPhase: 1 });
+    const hostNext = createCoopSharedState("host-a", { rev: 6, started: true, p2Connected: true,
+      progress: 0.5, hp: 72, coins: 44, combo: 3, aimMode: "auto", bossPhase: 2, dialogueLine: 28,
+      enemies: [{ id: "queen", hp: 380, maxHp: 900 }, { id: "spades", hp: 0 }] });
+    const merged = mergeCoopSharedState(local, hostNext, "p1");
+    expect(merged).toMatchObject({ rev: 6, coins: 44, aimMode: "auto", bossPhase: 2 });
+    expect(merged.enemies[1]).toMatchObject({ id: "spades", hp: 0, alive: false });
+    // Stale host packet and guest forgery both leave authoritative fields alone.
+    expect(mergeCoopSharedState(merged, local, "p1").rev).toBe(6);
+    const forged = createCoopSharedState("guest-b", { rev: 99, progress: 1, hp: 999, coins: 9999, enemies: [] });
+    const afterGuest = mergeCoopSharedState(local, forged, "p2");
+    expect(afterGuest).toMatchObject({ rev: 5, progress: 0.4, hp: 80, coins: 30, p2Connected: true });
+    expect(afterGuest.enemies).toHaveLength(1);
+    expect(afterGuest).not.toBe(local); // no mutation / aliasing
+    afterGuest.enemies[0]!.hp = 1; expect(local.enemies[0]!.hp).toBe(500);
+    // Out-of-range host values are clamped, not trusted.
+    const wild = mergeCoopSharedState(local,
+      { ...hostNext, rev: 7, progress: 4, coins: -5, hp: -1 }, "p1");
+    expect(wild).toMatchObject({ progress: 1, coins: 0, hp: 0 });
+  });
+});
+describe("coop messages: aim/mortar/start + enriched state (backward compat)", () => {
+  it("old v1 payloads still validate; new types and fields validate too", () => {
+    expect(COOP_MESSAGE_TYPES).toEqual(expect.arrayContaining(["aim", "mortar", "start"]));
+    // Pre-extension shapes, exactly as older peers send them:
+    expect(validateCoopMessage(createCoopMessage("hello", "join-abcdef", "a", 0, { name: "xFactor" }, 1)).ok).toBe(true);
+    expect(validateCoopMessage(createCoopMessage("state", "join-abcdef", "a", 1, { progress: 0.5, hp: 80 }, 1)).ok).toBe(true);
+    expect(validateCoopMessage(createCoopMessage("shot", "join-abcdef", "a", 2, { targetId: "queen" }, 1)).ok).toBe(true);
+    // New:
+    expect(validateCoopMessage(createCoopMessage("hello", "join-abcdef", "b", 0,
+      { name: "guest", role: "p2", joinCode: "ABC-DEF" }, 1)).ok).toBe(true);
+    expect(validateCoopMessage(createCoopMessage("aim", "join-abcdef", "a", 3,
+      { mode: "auto", targetId: "queen" }, 1)).ok).toBe(true);
+    expect(validateCoopMessage(createCoopMessage("mortar", "join-abcdef", "b", 1,
+      { charge: 1, x: 3, y: 2, z: -40 }, 1)).ok).toBe(true);
+    expect(validateCoopMessage(createCoopMessage("start", "join-abcdef", "a", 4,
+      { night: 1, seed: 12, aimMode: "auto", joinCode: "ABCDEF" }, 1)).ok).toBe(true);
+    expect(validateCoopMessage(createCoopMessage("state", "join-abcdef", "a", 5,
+      { progress: 0.5, hp: 80, rev: 6, hostId: "a", started: true, p2Connected: true, coins: 44,
+        combo: 3, aimMode: "auto", bossPhase: 2, dialogueLine: 28,
+        enemies: [{ id: "queen", hp: 380, maxHp: 900, alive: true }] }, 1)).ok).toBe(true);
+  });
+  it("rejects malformed new payloads", () => {
+    const base = { v: 1, room: "join-abcdef", senderId: "a", seq: 0, sentAt: 1 };
+    expect(validateCoopMessage({ ...base, type: "aim", payload: { mode: "turbo" } }).ok).toBe(false);
+    expect(validateCoopMessage({ ...base, type: "mortar", payload: { charge: 1.5 } }).ok).toBe(false);
+    expect(validateCoopMessage({ ...base, type: "mortar", payload: {} }).ok).toBe(false);
+    expect(validateCoopMessage({ ...base, type: "start", payload: { night: 0, aimMode: "auto" } }).ok).toBe(false);
+    expect(validateCoopMessage({ ...base, type: "start", payload: { night: 1, aimMode: "auto", joinCode: "O0O0O0" } }).ok).toBe(false);
+    expect(validateCoopMessage({ ...base, type: "state",
+      payload: { progress: 0.5, hp: 80, coins: -1 } }).ok).toBe(false);
+    expect(validateCoopMessage({ ...base, type: "state",
+      payload: { progress: 0.5, hp: 80, enemies: [{ id: "queen", hp: -5 }] } }).ok).toBe(false);
+    expect(() => createCoopMessage("mortar", "join-abcdef", "b", 0, { charge: 2 }, 1)).toThrow(/charge/);
+  });
+});

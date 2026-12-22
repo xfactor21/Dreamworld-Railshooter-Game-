@@ -1,12 +1,12 @@
 /**
  * GameProject manifest — single source of truth shared by game + Dream Engine.
- * Phase 3-5 (build 0.14.0): Wonderland Night 1 encounters, streamed GLB asset
+ * Phase 3-5 (build 0.15.0): Wonderland Night 1 encounters, streamed GLB asset
  * manifest entries, and validation gates for encounter ordering/scale/altitude.
  * Asset entries marked `placeholder: false` are manifest slots with realistic
  * streamed-byte estimates — they are NOT shipped models yet.
  */
 export const SCHEMA_VERSION = 2;
-export const BUILD_VERSION = "0.14.0";
+export const BUILD_VERSION = "0.15.0";
 export type Vec3 = [number, number, number];
 
 export interface KartPart { id: string; slot: "tires"|"rims"|"underglow"|"headlight"|"spoiler"|"shield"|"turbo"|"exhaust"; name: string; stage: number; color: string; }
@@ -165,7 +165,7 @@ export function migrateProject(raw: unknown): GameProject {
     o.schemaVersion = SCHEMA_VERSION;
     o.assets = Array.isArray(o.assets) ? o.assets : [];
     for (const l of o.levels ?? []) if (!Array.isArray(l.encounters)) l.encounters = [];
-    // A migrated Dreamworld save picks up the 0.14.0 Wonderland data.
+    // A migrated Dreamworld save picks up the 0.15.0 Wonderland data.
     if (o.id === "dreamworld") {
       const fresh = structuredClone(DREAMWORLD_PROJECT);
       o.build = BUILD_VERSION; o.assets = fresh.assets;

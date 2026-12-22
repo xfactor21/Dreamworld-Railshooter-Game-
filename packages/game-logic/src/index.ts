@@ -448,16 +448,185 @@ export function dialogueBetween(fromExclusive: number, toInclusive: number,
   return lines.filter(l => l.at > fromExclusive && l.at <= toInclusive);
 }
 
+// ---------- Online coop: join codes, roles, aim, Heartbreaker Mortar ----------
+// Pure logic only — the network transport (signalling/relay) lives in the app
+// and reuses the CoopMessage validation below. P1 is always the host.
+export type CoopRole = "p1" | "p2";
+export type PlayerRole = CoopRole;
+export const COOP_HOST_ROLE: CoopRole = "p1";
+export function isCoopRole(v: unknown): v is CoopRole { return v === "p1" || v === "p2"; }
+
+/** 6-char join code over an unambiguous alphabet: no 0/O, 1/I/L, so a code
+ *  read aloud or off a TV screen cannot be mistyped into a different code. */
+export const JOIN_CODE_LENGTH = 6;
+export const JOIN_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export function generateJoinCode(rng: () => number = Math.random): string {
+  let code = "";
+  for (let i = 0; i < JOIN_CODE_LENGTH; i++) {
+    const idx = Math.min(JOIN_CODE_ALPHABET.length - 1,
+      Math.max(0, Math.floor(rng() * JOIN_CODE_ALPHABET.length)));
+    code += JOIN_CODE_ALPHABET[idx];
+  }
+  return code;
+}
+/** Canonical form (uppercase, separators stripped) or null if not a valid
+ *  code. Accepts "abc-def", "ABC DEF", surrounding whitespace. Ambiguous
+ *  characters (0/O/1/I/L) are rejected, never guessed into another code. */
+export function normalizeJoinCode(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const compact = input.toUpperCase().replace(/[\s-]/g, "");
+  if (compact.length !== JOIN_CODE_LENGTH) return null;
+  for (const ch of compact) if (!JOIN_CODE_ALPHABET.includes(ch)) return null;
+  return compact;
+}
+export function isValidJoinCode(input: unknown): boolean { return normalizeJoinCode(input) !== null; }
+/** Display form "ABC-DEF", or null for an invalid code. */
+export function formatJoinCode(input: unknown): string | null {
+  const code = normalizeJoinCode(input);
+  return code ? `${code.slice(0, 3)}-${code.slice(3)}` : null;
+}
+/** Transport room name for a join code ("join-abcdef"), or null if invalid.
+ *  Satisfies the coop room pattern used by coopChannelName. */
+export function coopRoomForJoinCode(input: unknown): string | null {
+  const code = normalizeJoinCode(input);
+  return code ? `join-${code.toLowerCase()}` : null;
+}
+
+// P1 aim: "manual" is the solo drag-to-aim default; "auto" locks the nearest
+// target so P1 can drive/peek while P2 works the mortar.
+export type AimMode = "auto" | "manual";
+export const AIM_MODES = ["auto", "manual"] as const;
+export const P1_AIM_MODES = AIM_MODES;
+export const DEFAULT_P1_AIM_MODE: AimMode = "manual";
+export function isAimMode(v: unknown): v is AimMode { return v === "auto" || v === "manual"; }
+export function toggleAimMode(mode: AimMode): AimMode { return mode === "auto" ? "manual" : "auto"; }
+/** Which target P1's reticle is on: auto takes the nearest candidate,
+ *  manual takes only what the player pointed at (null = no lock). */
+export function resolveAimTarget(mode: AimMode, manualTargetId: string | null,
+  nearestTargetId: string | null): string | null {
+  return mode === "auto" ? nearestTargetId : manualTargetId;
+}
+
+export type WeaponId = "primary" | "heartbreaker-mortar";
+export interface WeaponDef {
+  id: WeaponId; name: string; damage: number; cooldownSec: number;
+  aoeRadius: number; chargeSec: number; falloff: "linear" | "none";
+  coopOnly: boolean; allowedRoles: readonly CoopRole[];
+}
+/** P2-only coop mortar: slow, huge, charged. 120 centre damage falling
+ *  linearly to 0 at the 9u edge, 0.8s charge, 2.4s between shots. */
+export const HEARTBREAKER_MORTAR = {
+  id: "heartbreaker-mortar", name: "Heartbreaker Mortar",
+  damage: 120, cooldownSec: 2.4, aoeRadius: 9, chargeSec: 0.8,
+  falloff: "linear", coopOnly: true, allowedRoles: ["p2"],
+} as const satisfies WeaponDef;
+/** The mortar exists only in coop and only in P2's hands; the primary
+ *  weapon is usable by either role, solo or coop. Unknown ids: false. */
+export function canUseWeapon(role: CoopRole | string, weapon: WeaponId | string, coop: boolean): boolean {
+  if (weapon === HEARTBREAKER_MORTAR.id) return coop && role === "p2";
+  if (weapon === "primary") return isCoopRole(role);
+  return false;
+}
+/** Mortar splash at `distance` units from the blast centre: full 120 at
+ *  centre, linear falloff to 0 at aoeRadius, 0 beyond. `charge` (0..1,
+ *  from mortarChargeFraction) scales the whole blast. */
+export function splashDamage(distance: number, charge = 1): number {
+  if (!Number.isFinite(distance) || distance < 0) return 0;
+  const c = Math.min(1, Math.max(0, Number.isFinite(charge) ? charge : 0));
+  const f = Math.max(0, 1 - distance / HEARTBREAKER_MORTAR.aoeRadius);
+  return HEARTBREAKER_MORTAR.damage * f * c;
+}
+/** Charge fraction after holding the mortar trigger for `heldSec`. */
+export function mortarChargeFraction(heldSec: number): number {
+  if (!Number.isFinite(heldSec) || heldSec <= 0) return 0;
+  return Math.min(1, heldSec / HEARTBREAKER_MORTAR.chargeSec);
+}
+export function mortarCooldownLeft(lastFiredAtSec: number | null, nowSec: number): number {
+  if (lastFiredAtSec === null) return 0;
+  return Math.max(0, HEARTBREAKER_MORTAR.cooldownSec - (nowSec - lastFiredAtSec));
+}
+export function isMortarReady(lastFiredAtSec: number | null, nowSec: number): boolean {
+  return mortarCooldownLeft(lastFiredAtSec, nowSec) <= 0;
+}
+
+// ---------- Coop shared state (host-authoritative) ----------
+export interface CoopEnemyState {
+  id: string; hp: number; maxHp?: number; alive?: boolean; progress?: number;
+}
+/** The one ride state both players render. P1 (host) owns every field;
+ *  `rev` increases on each host publish so stale packets can be dropped. */
+export interface CoopSharedState {
+  rev: number; hostId: string; started: boolean; p2Connected: boolean;
+  progress: number; hp: number; coins: number; combo: number;
+  aimMode: AimMode; bossPhase: BossPhase; dialogueLine: number;
+  enemies: CoopEnemyState[]; updatedAt: number;
+}
+export function createCoopSharedState(hostId: string,
+  init: Partial<CoopSharedState> = {}): CoopSharedState {
+  return sanitizeCoopSharedState({
+    rev: 0, hostId, started: false, p2Connected: false, progress: 0, hp: 100,
+    coins: 0, combo: 0, aimMode: DEFAULT_P1_AIM_MODE, bossPhase: 1,
+    dialogueLine: 0, enemies: [], updatedAt: 0, ...init,
+  });
+}
+function sanitizeCoopSharedState(s: CoopSharedState): CoopSharedState {
+  const clamp01 = (n: number) => Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0));
+  const nonNeg = (n: number) => Math.max(0, Number.isFinite(n) ? n : 0);
+  return {
+    rev: Math.max(0, Math.floor(nonNeg(s.rev))),
+    hostId: typeof s.hostId === "string" ? s.hostId : "",
+    started: !!s.started, p2Connected: !!s.p2Connected,
+    progress: clamp01(s.progress), hp: nonNeg(s.hp),
+    coins: Math.floor(nonNeg(s.coins)), combo: Math.floor(nonNeg(s.combo)),
+    aimMode: isAimMode(s.aimMode) ? s.aimMode : DEFAULT_P1_AIM_MODE,
+    bossPhase: [0, 1, 2, 3].includes(s.bossPhase) ? s.bossPhase : 1,
+    dialogueLine: Math.min(37, Math.floor(nonNeg(s.dialogueLine))),
+    enemies: (Array.isArray(s.enemies) ? s.enemies : [])
+      .filter(e => e && typeof e.id === "string" && !!e.id)
+      .map(e => ({ ...e, hp: nonNeg(e.hp), alive: e.alive ?? e.hp > 0 })),
+    updatedAt: nonNeg(s.updatedAt),
+  };
+}
+/** Merge an incoming shared state into the local one, host-authoritatively:
+ *  - From P1 (host) with rev >= local: adopt it wholesale (sanitized).
+ *  - From P1 with an older rev: stale packet, local state wins.
+ *  - From P2 (guest): authoritative fields are NEVER overwritten — the only
+ *    thing a guest message proves is that P2 is connected.
+ *  Always returns a new object; inputs are not mutated. */
+export function mergeCoopSharedState(local: CoopSharedState, incoming: CoopSharedState,
+  senderRole: CoopRole): CoopSharedState {
+  if (senderRole !== COOP_HOST_ROLE)
+    return { ...local, enemies: local.enemies.map(e => ({ ...e })), p2Connected: true };
+  if (incoming.rev < local.rev)
+    return { ...local, enemies: local.enemies.map(e => ({ ...e })) };
+  return sanitizeCoopSharedState(incoming);
+}
+
 // ---------- Coop messages + BroadcastChannel transport (Phase 5) ----------
 /** Local coop first: BroadcastChannel syncs tabs/windows on one device.
  *  This is NOT internet multiplayer — a network transport implements the
  *  same CoopTransport interface later without changing message validation. */
-export const COOP_MESSAGE_TYPES = ["hello", "state", "shot", "encounter-hit", "boss-phase", "dialogue", "ping", "pong", "bye"] as const;
+export const COOP_MESSAGE_TYPES = ["hello", "state", "shot", "encounter-hit", "boss-phase", "dialogue", "aim", "mortar", "start", "ping", "pong", "bye"] as const;
 export type CoopMessageType = typeof COOP_MESSAGE_TYPES[number];
+/** v1 envelope, extended additively for online coop: existing types keep
+ *  their required fields (new fields are optional), so older peers still
+ *  validate; aim/mortar/start are new types old peers simply reject. */
 export interface CoopPayloads {
-  hello: { name: string }; state: { progress: number; hp: number };
-  shot: { targetId: string }; "encounter-hit": { encounterId: string; damage: number };
+  hello: { name: string; role?: CoopRole; joinCode?: string };
+  state: { progress: number; hp: number;
+    // Host-authoritative shared-state snapshot (all optional, additive):
+    rev?: number; hostId?: string; started?: boolean; p2Connected?: boolean;
+    coins?: number; combo?: number; aimMode?: AimMode; bossPhase?: BossPhase;
+    dialogueLine?: number; enemies?: CoopEnemyState[] };
+  shot: { targetId: string; weapon?: WeaponId; aimMode?: AimMode };
+  "encounter-hit": { encounterId: string; damage: number };
   "boss-phase": { phase: BossPhase }; dialogue: { line: number };
+  /** P1 aim mode / lock change. */
+  aim: { mode: AimMode; targetId?: string | null; x?: number; y?: number };
+  /** P2 fired the Heartbreaker Mortar; charge is 0..1 at release. */
+  mortar: { charge: number; targetId?: string | null; x?: number; y?: number; z?: number };
+  /** Host starts the ride for both players. */
+  start: { night: number; seed?: number; aimMode: AimMode; joinCode?: string };
   ping: { nonce: string }; pong: { nonce: string }; bye: Record<string, never>;
 }
 export type CoopMessage = { [T in CoopMessageType]: {
@@ -480,11 +649,49 @@ export function validateCoopMessage(raw: unknown): { ok: true; message: CoopMess
   const p = o.payload as Record<string, unknown> | null;
   if (!p || typeof p !== "object") e.push("payload must be an object");
   else switch (o.type) {
-    case "hello": if (typeof p.name !== "string" || !p.name) e.push("hello payload.name required"); break;
+    case "hello":
+      if (typeof p.name !== "string" || !p.name) e.push("hello payload.name required");
+      if (p.role !== undefined && !isCoopRole(p.role)) e.push("hello payload.role must be p1|p2");
+      if (p.joinCode !== undefined && !isValidJoinCode(p.joinCode)) e.push("hello payload.joinCode invalid"); break;
     case "state":
       if (typeof p.progress !== "number" || p.progress < 0 || p.progress > 1) e.push("state payload.progress must be 0..1");
-      if (typeof p.hp !== "number" || p.hp < 0) e.push("state payload.hp must be >= 0"); break;
-    case "shot": if (typeof p.targetId !== "string" || !p.targetId) e.push("shot payload.targetId required"); break;
+      if (typeof p.hp !== "number" || p.hp < 0) e.push("state payload.hp must be >= 0");
+      if (p.rev !== undefined && (!Number.isInteger(p.rev) || (p.rev as number) < 0)) e.push("state payload.rev must be an integer >= 0");
+      if (p.hostId !== undefined && typeof p.hostId !== "string") e.push("state payload.hostId must be a string");
+      if (p.started !== undefined && typeof p.started !== "boolean") e.push("state payload.started must be boolean");
+      if (p.p2Connected !== undefined && typeof p.p2Connected !== "boolean") e.push("state payload.p2Connected must be boolean");
+      if (p.coins !== undefined && (typeof p.coins !== "number" || !Number.isFinite(p.coins) || p.coins < 0)) e.push("state payload.coins must be >= 0");
+      if (p.combo !== undefined && (typeof p.combo !== "number" || !Number.isFinite(p.combo) || p.combo < 0)) e.push("state payload.combo must be >= 0");
+      if (p.aimMode !== undefined && !isAimMode(p.aimMode)) e.push("state payload.aimMode must be auto|manual");
+      if (p.bossPhase !== undefined && ![0, 1, 2, 3].includes(p.bossPhase as number)) e.push("state payload.bossPhase must be 0..3");
+      if (p.dialogueLine !== undefined && (!Number.isInteger(p.dialogueLine) || (p.dialogueLine as number) < 0 || (p.dialogueLine as number) > 37)) e.push("state payload.dialogueLine must be 0..37");
+      if (p.enemies !== undefined) {
+        if (!Array.isArray(p.enemies) || p.enemies.length > 128) e.push("state payload.enemies must be an array (<=128)");
+        else for (const en of p.enemies as Record<string, unknown>[])
+          if (!en || typeof en !== "object" || typeof en.id !== "string" || !en.id
+            || typeof en.hp !== "number" || !Number.isFinite(en.hp) || en.hp < 0)
+            { e.push("state payload.enemies[] need id + hp >= 0"); break; }
+      } break;
+    case "shot":
+      if (typeof p.targetId !== "string" || !p.targetId) e.push("shot payload.targetId required");
+      if (p.weapon !== undefined && p.weapon !== "primary" && p.weapon !== HEARTBREAKER_MORTAR.id) e.push("shot payload.weapon unknown");
+      if (p.aimMode !== undefined && !isAimMode(p.aimMode)) e.push("shot payload.aimMode must be auto|manual"); break;
+    case "aim":
+      if (!isAimMode(p.mode)) e.push("aim payload.mode must be auto|manual");
+      if (p.targetId !== undefined && p.targetId !== null && typeof p.targetId !== "string") e.push("aim payload.targetId must be string|null");
+      if (p.x !== undefined && (typeof p.x !== "number" || !Number.isFinite(p.x))) e.push("aim payload.x must be finite");
+      if (p.y !== undefined && (typeof p.y !== "number" || !Number.isFinite(p.y))) e.push("aim payload.y must be finite"); break;
+    case "mortar":
+      if (typeof p.charge !== "number" || !(p.charge >= 0 && p.charge <= 1)) e.push("mortar payload.charge must be 0..1");
+      if (p.targetId !== undefined && p.targetId !== null && typeof p.targetId !== "string") e.push("mortar payload.targetId must be string|null");
+      for (const k of ["x", "y", "z"] as const)
+        if (p[k] !== undefined && (typeof p[k] !== "number" || !Number.isFinite(p[k]))) e.push(`mortar payload.${k} must be finite`);
+      break;
+    case "start":
+      if (!Number.isInteger(p.night) || (p.night as number) < 1) e.push("start payload.night must be an integer >= 1");
+      if (p.seed !== undefined && (!Number.isInteger(p.seed) || (p.seed as number) < 0)) e.push("start payload.seed must be an integer >= 0");
+      if (!isAimMode(p.aimMode)) e.push("start payload.aimMode must be auto|manual");
+      if (p.joinCode !== undefined && !isValidJoinCode(p.joinCode)) e.push("start payload.joinCode invalid"); break;
     case "encounter-hit":
       if (typeof p.encounterId !== "string" || !p.encounterId) e.push("encounter-hit payload.encounterId required");
       if (typeof p.damage !== "number" || !(p.damage > 0)) e.push("encounter-hit payload.damage must be > 0"); break;

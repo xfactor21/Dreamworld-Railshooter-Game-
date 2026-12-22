@@ -3,14 +3,48 @@ import { DREAMWORLD_PROJECT, createTemplateProject, validateProject, migrateProj
   trackLength, assetsForLevel, streamedBytes, initialAssetBytes,
   type GameProject, type EncounterDef, type Locomotion } from "@dreamworld/schema";
 import { CUSTOM_PARTS, NIGHTS, TAVERN_DOORS, UPGRADES, nextLevelName, planWaves, validateTrack,
-  planEncounters, encounterPlanSummary, DIALOGUE_TIMELINE, dialogueAt, validateDialogueTimeline,
-  BroadcastChannelCoopTransport, createCoopMessage, coopChannelName } from "@dreamworld/game-logic";
+  planEncounters, encounterPlanSummary, DIALOGUE_TIMELINE, dialogueAt, validateDialogueTimeline } from "@dreamworld/game-logic";
 
 /** Dream Engine — Rail Shooter Studio.
  *  Phase 3-5: top-down SVG track viewport with draggable control points,
  *  encounter manager (scale/altitude/hp/patrol sliders), ride timeline with
- *  dialogue cues, streamed-asset readout, local coop (BroadcastChannel) test.
+ *  dialogue cues, streamed-asset readout, online coop design (same kart,
+ *  join code, P1 aim / P2 Heartbreaker Mortar, shared HP + coins).
  *  Edits the same GameProject manifest the game consumes. No AI features, ever. */
+
+/** Online coop design constants. game-logic does not export these yet, so they
+ *  live here matching the game design; swap for the shared exports when they land. */
+const HEARTBREAKER_MORTAR = { damage: 120, cooldownSec: 2.4, radius: 9 } as const;
+const COOP_SHARED_HP = 100; // one kart, one HP pool (matches the game's playerHp)
+const JOIN_CODE_LENGTH = 6;
+const JOIN_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no I/L/O/0/1 lookalikes
+const COOP_KEY = "dream-engine.coop-design";
+type AimMode = "auto" | "manual";
+interface CoopDesign { aimMode: AimMode; mortar: { damage: number; cooldownSec: number; radius: number }; sharedHp: number }
+const clamp = (v: unknown, min: number, max: number, fallback: number) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+function loadCoopDesign(): CoopDesign {
+  const fallback: CoopDesign = { aimMode: "auto", mortar: { ...HEARTBREAKER_MORTAR }, sharedHp: COOP_SHARED_HP };
+  try {
+    const raw = JSON.parse(localStorage.getItem(COOP_KEY) ?? "null") as Partial<CoopDesign> | null;
+    if (!raw) return fallback;
+    return {
+      aimMode: raw.aimMode === "manual" ? "manual" : "auto",
+      mortar: {
+        damage: clamp(raw.mortar?.damage, 20, 300, HEARTBREAKER_MORTAR.damage),
+        cooldownSec: clamp(raw.mortar?.cooldownSec, 0.8, 6, HEARTBREAKER_MORTAR.cooldownSec),
+        radius: clamp(raw.mortar?.radius, 3, 18, HEARTBREAKER_MORTAR.radius),
+      },
+      sharedHp: clamp(raw.sharedHp, 50, 200, COOP_SHARED_HP),
+    };
+  } catch { return fallback; }
+}
+const makeJoinCode = () => Array.from({ length: JOIN_CODE_LENGTH },
+  () => JOIN_CODE_ALPHABET[Math.floor(Math.random() * JOIN_CODE_ALPHABET.length)]).join("");
+const normalizeJoinCode = (raw: string) =>
+  raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, JOIN_CODE_LENGTH);
+const isValidJoinCode = (code: string) =>
+  code.length === JOIN_CODE_LENGTH && [...code].every(c => JOIN_CODE_ALPHABET.includes(c));
 const KEY = "dream-engine.projects";
 function load(): GameProject[] {
   try {
@@ -38,6 +72,11 @@ export default function App() {
   const [levelId, setLevelId] = useState("night-1");
   const [encounterId, setEncounterId] = useState("red-queen");
   const [playhead, setPlayhead] = useState(0.12);
+  const [coop, setCoop] = useState<CoopDesign>(loadCoopDesign);
+  const [hostCode, setHostCode] = useState("");
+  const [joinInput, setJoinInput] = useState("");
+  const [joinedCode, setJoinedCode] = useState("");
+  const [ready, setReady] = useState({ p1: false, p2: false });
   const [coopMsg, setCoopMsg] = useState("");
   const dragPoint = useRef<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -72,15 +111,36 @@ export default function App() {
       persist([...projects, p]); setSel(projects.length); setMsg(`Imported ${p.title} (build ${p.build})`); }
     catch { setMsg("Import failed: not valid project JSON"); }
   };
-  const testCoop = () => {
-    try {
-      const t = new BroadcastChannelCoopTransport("night-1");
-      const senderId = `builder-${Math.floor(Math.random() * 1e6)}`;
-      t.post(createCoopMessage("hello", "night-1", senderId, 0, { name: "Dream Engine builder" }));
-      t.post(createCoopMessage("ping", "night-1", senderId, 1, { nonce: String(Date.now()) }));
-      t.close();
-      setCoopMsg(`Sent hello+ping on ${coopChannelName("night-1")} — open the builder/game in another tab on this device to receive. Local only, not online multiplayer.`);
-    } catch (err) { setCoopMsg(`Coop test failed: ${err instanceof Error ? err.message : String(err)}`); }
+  const patchCoop = (next: CoopDesign) => {
+    setCoop(next);
+    try { localStorage.setItem(COOP_KEY, JSON.stringify(next)); } catch { /* quota */ }
+  };
+  const patchMortar = (fn: (m: CoopDesign["mortar"]) => void) => {
+    const next = structuredClone(coop); fn(next.mortar); patchCoop(next);
+  };
+  const mortarModified = coop.mortar.damage !== HEARTBREAKER_MORTAR.damage
+    || coop.mortar.cooldownSec !== HEARTBREAKER_MORTAR.cooldownSec
+    || coop.mortar.radius !== HEARTBREAKER_MORTAR.radius;
+  const sessionCode = hostCode || joinedCode;
+  const canStartCoop = Boolean(sessionCode) && ready.p1 && ready.p2;
+  const hostSession = () => {
+    const code = makeJoinCode();
+    setHostCode(code); setJoinedCode(""); setReady({ p1: false, p2: false });
+    setCoopMsg(`Hosting ${level.name} — share code ${code} with Player 2. They enter it in the game to join your kart.`);
+  };
+  const joinSession = () => {
+    const code = normalizeJoinCode(joinInput);
+    if (!isValidJoinCode(code)) {
+      setJoinedCode("");
+      setCoopMsg(`That code won't work — join codes are ${JOIN_CODE_LENGTH} characters (letters/digits, no I, L, O, 0 or 1). Check it and try again.`);
+      return;
+    }
+    setJoinedCode(code); setHostCode(""); setReady({ p1: false, p2: false });
+    setCoopMsg(`Code ${code} accepted — you'd join the host's kart as Player 2 (Heartbreaker Mortar). Both riders ready up, then the host starts.`);
+  };
+  const copyHostCode = async () => {
+    try { await navigator.clipboard.writeText(hostCode); setCoopMsg(`Copied join code ${hostCode} — send it to Player 2.`); }
+    catch { setCoopMsg(`Copy failed — read the code out instead: ${hostCode}`); }
   };
 
   // Top-down viewport geometry: plot x horizontally, -z vertically (ride goes down-screen).
@@ -230,9 +290,89 @@ export default function App() {
             </tr>)}</tbody></table></div>}
         <p style={{ opacity: 0.85 }}>Level streamed total {mb(streamedBytes(project, level.id))} ·
           project streamed {mb(streamedBytes(project))} · initial-load assets {mb(initialAssetBytes(project))} of {project.budgets.initialLoadMB} MB budget</p>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <button style={btn} onClick={testCoop}>Test local coop ping (BroadcastChannel)</button>
-          <span style={{ opacity: 0.8 }}>{coopMsg || `Channel ${coopChannelName("night-1")} — same-device tabs only.`}</span>
+      </section>
+
+      <section style={{ ...card, marginBottom: 16 }}>
+        <h2>Online coop — one kart, two riders</h2>
+        <p style={{ opacity: 0.85 }}>Both players ride the <strong>same kart</strong> on the same rail — no second vehicle.
+          Player 1 runs the primary weapon, Player 2 operates the Heartbreaker Mortar.
+          One shared HP pool and one shared Chaos Coin bank for the whole run.</p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(290px,1fr))", gap: 16 }}>
+          <div>
+            <h3>Player 1 — primary weapon aim</h3>
+            <div style={{ display: "flex", gap: 8, marginBottom: 8 }} role="group" aria-label="Player 1 aim mode">
+              {(["auto", "manual"] as const).map(mode =>
+                <button key={mode} style={{ ...btn, outline: coop.aimMode === mode ? "2px solid #00f3ff" : "none" }}
+                  aria-pressed={coop.aimMode === mode}
+                  onClick={() => patchCoop({ ...coop, aimMode: mode })}>
+                  {mode === "auto" ? "Auto-aim" : "Manual aim"}</button>)}
+            </div>
+            <p style={{ opacity: 0.85 }}>{coop.aimMode === "auto"
+              ? "Auto-aim: P1's reticle snaps to the nearest hostile target — steer the shots, the kart handles the fine aim."
+              : "Manual aim: P1 aims the reticle freely with no snap — full control, full responsibility."}</p>
+            <h3>Shared kart</h3>
+            <Slider label="Shared HP" min={50} max={200} step={10} value={coop.sharedHp}
+              onChange={v => patchCoop({ ...coop, sharedHp: v })} />
+            <p style={{ opacity: 0.85 }}>❤ {coop.sharedHp} HP shared — every hit on the kart drains the one pool;
+              at 0 the run ends for both riders. 🪙 Chaos Coins are shared too: kills by either player
+              pay into the same bank, banked once when the ride finishes — never split, never duplicated.</p>
+          </div>
+          <div>
+            <h3>Player 2 — Heartbreaker Mortar 💔</h3>
+            <Slider label="Damage" min={20} max={300} step={5} value={coop.mortar.damage}
+              onChange={v => patchMortar(m => { m.damage = v; })} />
+            <Slider label="Cooldown" min={0.8} max={6} step={0.1} value={coop.mortar.cooldownSec}
+              format={v => `${v.toFixed(1)}s`} onChange={v => patchMortar(m => { m.cooldownSec = v; })} />
+            <Slider label="Blast radius" min={3} max={18} step={0.5} value={coop.mortar.radius}
+              format={v => `${v.toFixed(1)}u`} onChange={v => patchMortar(m => { m.radius = v; })} />
+            <p style={{ opacity: 0.85 }}>
+              Readout: <strong>{coop.mortar.damage} dmg</strong> every <strong>{coop.mortar.cooldownSec.toFixed(1)}s</strong>,
+              blast radius <strong>{coop.mortar.radius.toFixed(1)}u</strong> ·
+              {(coop.mortar.damage / coop.mortar.cooldownSec).toFixed(0)} DPS ·
+              {(60 / coop.mortar.cooldownSec).toFixed(1)} shots/min ·
+              blast area {(Math.PI * coop.mortar.radius ** 2).toFixed(0)}u²
+              {mortarModified
+                ? <> · <span style={{ color: "#fbbf24" }}>modified from shipped {HEARTBREAKER_MORTAR.damage} dmg / {HEARTBREAKER_MORTAR.cooldownSec.toFixed(1)}s / radius {HEARTBREAKER_MORTAR.radius}u</span></>
+                : " · shipped defaults"}</p>
+            {mortarModified &&
+              <button style={btn} onClick={() => patchCoop({ ...coop, mortar: { ...HEARTBREAKER_MORTAR } })}>
+                Reset Mortar to {HEARTBREAKER_MORTAR.damage} / {HEARTBREAKER_MORTAR.cooldownSec.toFixed(1)}s / r{HEARTBREAKER_MORTAR.radius}</button>}
+            <p style={{ opacity: 0.7 }}>Slow, heavy area shots that complement P1's primary fire — P2 lobs, P1 picks off what's left.</p>
+          </div>
+          <div>
+            <h3>Join-code flow</h3>
+            <ol style={{ opacity: 0.85, paddingLeft: 20, marginTop: 0 }}>
+              <li>Host picks a level ({level.name} selected) and creates a session — gets a {JOIN_CODE_LENGTH}-character code.</li>
+              <li>Host shares the code; Player 2 enters it in the game and joins the host's kart.</li>
+              <li>Both riders ready up; the host starts the ride.</li>
+            </ol>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+              <button style={btn} onClick={hostSession}>Host — create join code</button>
+              {hostCode && <>
+                <strong style={{ fontSize: 22, letterSpacing: 3 }} aria-label={`Join code ${hostCode}`}>{hostCode}</strong>
+                <button style={btn} onClick={copyHostCode}>Copy code</button></>}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+              <label>Join as P2{" "}
+                <input value={joinInput} placeholder="e.g. K7QX2M" autoCapitalize="characters" autoCorrect="off"
+                  style={{ width: 110, textTransform: "uppercase", letterSpacing: 2 }}
+                  onChange={e => setJoinInput(normalizeJoinCode(e.target.value))} /></label>
+              <button style={btn} onClick={joinSession}>Join with code</button>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+              <button style={{ ...btn, outline: ready.p1 ? "2px solid #34d399" : "none" }} aria-pressed={ready.p1}
+                onClick={() => setReady(r => ({ ...r, p1: !r.p1 }))}>P1 {ready.p1 ? "ready ✓" : "ready up"}</button>
+              <button style={{ ...btn, outline: ready.p2 ? "2px solid #34d399" : "none" }} aria-pressed={ready.p2}
+                onClick={() => setReady(r => ({ ...r, p2: !r.p2 }))}>P2 {ready.p2 ? "ready ✓" : "ready up"}</button>
+              <button style={{ ...btn, opacity: canStartCoop ? 1 : 0.45 }} disabled={!canStartCoop}
+                onClick={() => setCoopMsg(`Launch config locked: ${level.name} · code ${sessionCode} · P1 ${coop.aimMode}-aim · ` +
+                  `P2 Heartbreaker Mortar ${coop.mortar.damage} dmg / ${coop.mortar.cooldownSec.toFixed(1)}s / r${coop.mortar.radius.toFixed(1)}u · ` +
+                  `${coop.sharedHp} shared HP · shared Chaos Coins. Host starts the ride in the game.`)}>
+                Start ride (host)</button>
+            </div>
+            <p role="status" style={{ opacity: 0.85 }}>{coopMsg ||
+              "Builder preview of the flow — codes are generated and checked here locally; the live online session is hosted from the game."}</p>
+          </div>
         </div>
       </section>
 

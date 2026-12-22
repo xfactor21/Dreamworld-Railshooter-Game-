@@ -6,6 +6,7 @@ import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { DREAMWORLD_PROJECT } from "@dreamworld/schema";
 import { FixedLoop, PerfGovernor, QUALITY, detectQuality, detectRenderer, SaveStore } from "@dreamworld/engine-core";
 import { CoinBank, HUD_HINT, NIGHTS, TAVERN_DOORS, UPGRADES, buyUpgrade, planWaves, seeRange } from "@dreamworld/game-logic";
+import Peer, { type DataConnection } from "peerjs";
 
 /** Dreamworld 0.14 — Phase 3-5 production shell.
  * Wonderland first level: ~4x track, GLB enemies standing/fighting on
@@ -45,6 +46,30 @@ export default function App(){
   const [hud,setHud]=useState({fps:0,tier:detectQuality(),renderer:"…",coins:0,hp:100,boss:-1,draws:0,tris:0,progress:0,loaded:"0/11"});
   const [shots,setShots]=useState(0); const [line,setLine]=useState("");
   const [speed,setSpeed]=useState(1); const [coop,setCoop]=useState("");
+  const [role,setRole]=useState<"solo"|"host"|"guest">("solo");
+  const [coopStatus,setCoopStatus]=useState("Solo — or host/join online coop (two phones, same kart)");
+  const [aimMode,setAimMode]=useState<"auto"|"manual">("manual");
+  const [mortarCd,setMortarCd]=useState(0);
+  const connRef=useRef<DataConnection|null>(null); const peerRef=useRef<Peer|null>(null);
+  const roleRef=useRef(role); roleRef.current=role;
+  const aimRef=useRef(aimMode); aimRef.current=aimMode;
+  const remoteRef=useRef<((m:any)=>void)|null>(null);
+  const sendCoop=(m:any)=>{try{connRef.current?.send(m);}catch{}};
+  const wireConn=(c:DataConnection,r:"host"|"guest")=>{connRef.current=c;
+    c.on("open",()=>{setRole(r);setCoopStatus(r==="host"?"P2 joined! You ride the SAME kart — press BEGIN THE NIGHT":"Joined! You ride the SAME kart as P2 — Heartbreaker Mortar unlocked. Waiting for host to start…");
+      c.send({t:"hello",role:r});});
+    c.on("data",(m:any)=>{ if(m?.t==="start"&&r==="guest")setScreen("game"); remoteRef.current?.(m); });
+    c.on("close",()=>setCoopStatus("Partner disconnected — solo continues, shared HP/coins kept"));
+    c.on("error",()=>setCoopStatus("Coop connection error — check code / retry"));};
+  const hostCoop=()=>{const code=Array.from({length:6},()=>"ABCDEFGHJKMNPQRSTUVWXYZ23456789"[Math.floor(Math.random()*31)]).join("");
+    setCoop(code);setCoopStatus(`Hosting… share code ${code} — waiting for P2 (keep this screen open)`);
+    const peer=new Peer(`dreamworld-${code.toLowerCase()}`);peerRef.current=peer;
+    peer.on("connection",c=>wireConn(c,"host"));
+    peer.on("error",e=>setCoopStatus(`Host error (${e.type}) — tap Host again for a new code`));};
+  const joinCoop=()=>{const code=coop.trim().toUpperCase();if(code.length<4){setCoopStatus("Enter the host's 6-letter code first");return;}
+    setCoopStatus(`Joining ${code}…`);const peer=new Peer();peerRef.current=peer;
+    peer.on("open",()=>wireConn(peer.connect(`dreamworld-${code.toLowerCase()}`,{reliable:true}),"guest"));
+    peer.on("error",e=>setCoopStatus(`Join failed (${e.type}) — wrong code or host not waiting`));};
   const saveRef=useRef(new SaveStore().load());
   const [coins,setCoins]=useState(saveRef.current.chaosCoins);
   const [owned,setOwned]=useState<string[]>([]);
@@ -154,13 +179,18 @@ export default function App(){
       new THREE.MeshStandardMaterial({color:0x030712,emissive:0xff007f,emissiveIntensity:.3}));
     riderFallback.position.set(0,1.4,-.25);kart.add(riderFallback);
     scene.add(kart);
-    // Coop ghost (BroadcastChannel same-device tabs; transport seam for WebRTC)
-    const ghost=new THREE.Mesh(new THREE.BoxGeometry(1.8,.6,2.7),
-      new THREE.MeshStandardMaterial({color:0x00f3ff,transparent:true,opacity:.45,emissive:0x00f3ff,emissiveIntensity:.6}));
-    ghost.visible=false;scene.add(ghost);
-    const channel=coop?new BroadcastChannel(`dreamworld-${coop}`):null;
-    let ghostProgress=-1;
-    if(channel)channel.onmessage=e=>{if(e.data?.type==="pos")ghostProgress=e.data.progress;};
+    // Coop: P2 rides the SAME kart — second seat + Heartbreaker Mortar mount
+    const p2=new THREE.Group();p2.position.set(.62,.78,-.95);kart.add(p2);
+    const p2body=new THREE.Mesh(new THREE.CapsuleGeometry(.3,.62,6,14),
+      new THREE.MeshStandardMaterial({color:0x082f3a,emissive:0x00f3ff,emissiveIntensity:.45}));
+    p2body.position.y=.62;p2.add(p2body);
+    const mortarTube=new THREE.Mesh(new THREE.CylinderGeometry(.17,.22,1.15,14),
+      new THREE.MeshStandardMaterial({color:0x1f2937,metalness:.8,roughness:.3,emissive:0xff77cc,emissiveIntensity:.35}));
+    mortarTube.rotation.x=-.7;mortarTube.position.set(.35,.85,.35);p2.add(mortarTube);
+    const mortarHeart=new THREE.Mesh(new THREE.OctahedronGeometry(.24),
+      new THREE.MeshStandardMaterial({color:0xff0033,emissive:0xff0033,emissiveIntensity:1.6}));
+    mortarHeart.position.set(.35,1.35,.72);p2.add(mortarHeart);
+    p2.visible=roleRef.current!=="solo";
     // --- Model streaming cache (proximity load, clone skinned) ---
     const loader=new GLTFLoader();
     const cache=new Map<string,Promise<{scene:THREE.Group;animations:THREE.AnimationClip[]}>>();
@@ -260,21 +290,49 @@ export default function App(){
     // --- Shooting: tap raycast, never autofire ---
     const bank=new CoinBank();let playerHp=100,progress=0,shake=0,finished=false;
     const ray=new THREE.Raycaster();
-    fireRef.current=(clientX,clientY)=>{if(finished)return;setShots(n=>n+1);
+    let mortarReadyAt=0;
+    const damageEnc=(e:Enc,dmg:number,at:THREE.Vector3)=>{if(!e.alive)return;e.hp-=dmg;e.flash=1;burst(at,12);
+      if(e.hp<=0){e.alive=false;burst(e.group.position.clone().add(new THREE.Vector3(0,e.def.height/2,0)),46);
+        if(e.actions["Death"])play(e,"Death");bank.kill(e.def.coins);if(e.def.boss)bank.bossKill();
+        setTimeout(()=>{e.group.visible=false;},1600);}
+      else if(e.actions["Hit"]){play(e,"Hit");setTimeout(()=>{if(e.alive)play(e,e.def.attack);},450);}};
+    const mortarBlast=(center:THREE.Vector3)=>{burst(center,60);shake=Math.max(shake,.5);
+      for(const e of encs){if(!e.alive)continue;
+        const d=e.group.position.clone().add(new THREE.Vector3(0,e.def.height/2,0)).distanceTo(center);
+        if(d<9+e.def.height*.3)damageEnc(e,Math.max(25,120*(1-d/14)),center);}};
+    remoteRef.current=(m:any)=>{
+      if(m?.t==="shot"&&roleRef.current==="host"){const e=encs.find(x=>x.def.id===m.targetId);
+        if(e)damageEnc(e,26,e.group.position.clone().add(new THREE.Vector3(0,e.def.height/2,0)));}
+      if(m?.t==="mortar"&&roleRef.current==="host"){const c=new THREE.Vector3(m.x,m.y,m.z);
+        fireProj(kart.position.clone().add(new THREE.Vector3(0,2,0)),c,30,false,0xff77cc);
+        setTimeout(()=>mortarBlast(c),650);}
+      if(m?.t==="state"&&roleRef.current==="guest"){progress=m.progress;playerHp=m.hp;
+        for(const se of m.encs??[]){const e=encs.find(x=>x.def.id===se.id);if(e){e.hp=se.hp;
+          if(!se.alive&&e.alive){e.alive=false;setTimeout(()=>{e.group.visible=false;},800);}}}}
+      if(m?.t==="aim")setAimMode(m.mode);
+    };
+    fireRef.current=(clientX,clientY)=>{if(finished)return;
+      const isGuest=roleRef.current==="guest";
+      if(isGuest&&elapsed<mortarReadyAt)return; // mortar still reloading
+      setShots(n=>n+1);
       const rect=renderer.domElement.getBoundingClientRect();
       const ndc=new THREE.Vector2(((clientX-rect.left)/rect.width)*2-1,-((clientY-rect.top)/rect.height)*2+1);
       ray.setFromCamera(ndc,camera);
-      const hits=ray.intersectObjects(encs.filter(e=>e.alive&&e.loaded).map(e=>e.hitbox),false);
+      let hits=ray.intersectObjects(encs.filter(e=>e.alive&&e.loaded).map(e=>e.hitbox),false);
+      // P1 AUTO aim (coop selectable): tap anywhere, gun locks nearest living enemy ahead
+      if(!isGuest&&aimRef.current==="auto"&&roleRef.current!=="solo"){
+        const cand=encs.filter(e=>e.alive&&e.loaded&&Math.abs(e.def.progress-progress)<.09)
+          .sort((a,b)=>a.group.position.distanceTo(kart.position)-b.group.position.distanceTo(kart.position))[0];
+        if(cand)hits=[{object:cand.hitbox,point:cand.group.position.clone().add(new THREE.Vector3(0,cand.def.height/2,0))} as any];}
       const from=kart.position.clone().add(new THREE.Vector3(0,1.6,0));
       riderShoot?.reset().play();
+      if(isGuest){ // P2 HEARTBREAKER MORTAR: slow, huge AoE, coop-only unlock
+        mortarReadyAt=elapsed+2.4;setMortarCd(2.4);
+        const at=hits[0]?.point??ray.ray.origin.clone().add(ray.ray.direction.clone().multiplyScalar(70));
+        fireProj(from.clone().add(new THREE.Vector3(.6,.6,0)),at,30,false,0xff77cc);
+        sendCoop({t:"mortar",x:at.x,y:at.y,z:at.z});return;}
       if(hits[0]){const e=hits[0].object.userData.enc as Enc;const at=hits[0].point;
-        fireProj(from,at,90,false,0x00f3ff);burst(at,10);e.hp-=26;e.flash=1;
-        if(e.actions["Hit"])play(e,"Hit");
-        if(e.hp<=0&&e.alive){e.alive=false;burst(e.group.position.clone().add(new THREE.Vector3(0,e.def.height/2,0)),46);
-          if(e.actions["Death"]){play(e,"Death");} bank.kill(e.def.coins);
-          if(e.def.boss)bank.bossKill();
-          setTimeout(()=>{e.group.visible=false;},1600);}
-        else setTimeout(()=>{if(e.alive)play(e,e.def.attack);},450);
+        fireProj(from,at,90,false,0x00f3ff);damageEnc(e,26,at);
       }else{const to=ray.ray.origin.clone().add(ray.ray.direction.clone().multiplyScalar(80));
         fireProj(from,to,90,false,0x00f3ff);}
     };
@@ -284,7 +342,7 @@ export default function App(){
       if(pauseRef.current||finished)return;elapsed+=dt;
       const queen=encs[encs.length-1]!;
       const stalled=progress>=.9&&queen.alive;
-      if(!stalled)progress+=dt*speed/240; // 4x track, ~4min ride at 1x
+      if(!stalled&&roleRef.current!=="guest")progress+=dt*speed/240; // 4x track, ~4min ride at 1x
       if(progress>=.995){finished=true;const total=bank.bankInto(coins);setCoins(total);
         saveRef.current.chaosCoins=total;saveRef.current.nightsCleared=Math.max(saveRef.current.nightsCleared,1);
         new SaveStore().save(saveRef.current);setScreen("win");return;}
@@ -332,8 +390,10 @@ export default function App(){
         if(pLife[i]!<=0)pPos[i*3+1]=-999;}}
       pGeo.attributes.position!.needsUpdate=true;
       riderMixer?.update(dt);
-      if(channel&&Math.floor(elapsed*10)!==Math.floor((elapsed-dt)*10))
-        channel.postMessage({type:"pos",progress});
+      if(roleRef.current==="host"&&Math.floor(elapsed*10)!==Math.floor((elapsed-dt)*10))
+        sendCoop({t:"state",progress,hp:playerHp,coins:bank.runCoins,
+          encs:encs.map(e=>({id:e.def.id,hp:e.hp,alive:e.alive}))});
+      if(mortarCd>0&&roleRef.current==="guest")setMortarCd(Math.max(0,mortarReadyAt-elapsed));
     },()=>{
       const now=performance.now();const tier=governor.push(now-last);last=now;
       renderer.setPixelRatio(Math.min(devicePixelRatio,QUALITY[tier].pixelRatioCap));
@@ -347,8 +407,6 @@ export default function App(){
       camera.lookAt(ahead.x,ahead.y+1.6,ahead.z);
       camera.fov=68+(speed>1?7:0);camera.updateProjectionMatrix();
       sky.position.copy(camera.position);
-      if(ghostProgress>=0){const gp=curve.getPointAt(Math.min(1,ghostProgress));
-        ghost.position.copy(gp).y+=.8;ghost.visible=Math.abs(ghostProgress-progress)<.05;}
       renderer.render(scene,camera);
       frames++;
       if(now-hudT>250){hudT=now;const queen=encs[encs.length-1]!;
@@ -366,7 +424,7 @@ export default function App(){
       camera.aspect=mount.current.clientWidth/mount.current.clientHeight;camera.updateProjectionMatrix();
       renderer.setSize(mount.current.clientWidth,mount.current.clientHeight);};
     addEventListener("resize",onResize);
-    return()=>{loop.stop();removeEventListener("resize",onResize);channel?.close();
+    return()=>{loop.stop();removeEventListener("resize",onResize);remoteRef.current=null;
       scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();
         const mt=o.material as THREE.Material|THREE.Material[];
         (Array.isArray(mt)?mt:[mt]).forEach(x=>x.dispose());}});
@@ -386,14 +444,25 @@ export default function App(){
         <p>🪙 {coins} Chaos Coins · Night 1 is now a 4× Wonderland run: both Card Knights, Teapot,
           Cheshire, Hatter — and the Red Queen waiting at the end. Alice's cage drifts somewhere out there…</p>
         {screen==="hub"&&<><div style={{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap",margin:"18px 0"}}>
-          <button style={primary} onClick={()=>setScreen("game")}>BEGIN THE NIGHT</button>
+          <button style={primary} onClick={()=>{sendCoop({t:"start"});setScreen("game");}}>BEGIN THE NIGHT{role!=="solo"?" (COOP)":""}</button>
           <button style={btn} onClick={()=>setScreen("shop")}>Shop</button>
           <button style={btn} onClick={()=>setScreen("guide")}>Kart Guide</button>
           <button style={btn} onClick={()=>setScreen("settings")}>Settings</button></div>
           <p style={{opacity:.75}}>{HUD_HINT} · doors: {TAVERN_DOORS.map(d=>d.sign).join(" / ")}</p>
-          <label style={{opacity:.85}}>Coop room code (same-device tabs):{" "}
-            <input value={coop} onChange={e=>setCoop(e.target.value)} placeholder="e.g. dream1"
-              style={{padding:8,borderRadius:8,border:"1px solid #7c3aed",background:"#150830",color:"#fff"}}/></label></>}
+          <div style={{border:"1px solid #7c3aed",borderRadius:14,padding:14,marginTop:14}}>
+            <strong>👥 Online Coop — two phones, SAME kart</strong>
+            <p style={{opacity:.85,fontSize:14}}>P1 drives/shoots (auto or manual aim). P2 rides the back seat with the
+              <b> Heartbreaker Mortar</b> 💔 — slow reload, massive splash, unlocked only in coop. Shared HP + Chaos Coins.</p>
+            <div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap"}}>
+              <button style={primary} onClick={hostCoop}>Host — get code</button>
+              <input value={coop} onChange={e=>setCoop(e.target.value.toUpperCase())} placeholder="CODE"
+                style={{padding:10,width:110,textAlign:"center",letterSpacing:3,borderRadius:8,border:"1px solid #7c3aed",background:"#150830",color:"#fff"}}/>
+              <button style={btn} onClick={joinCoop}>Join as P2</button></div>
+            <p style={{opacity:.9}}>{coopStatus}</p>
+            {role==="host"&&<p>P1 aim: {(["auto","manual"]as const).map(m=>
+              <button key={m} style={{...btn,margin:4,padding:"6px 14px",outline:aimMode===m?"2px solid #ff007f":"none"}}
+                onClick={()=>{setAimMode(m);sendCoop({t:"aim",mode:m});}}>{m==="auto"?"🎯 Auto-aim":"👆 Manual aim"}</button>)}</p>}
+          </div></>}
         {screen==="shop"&&<><h2>Shop</h2>{UPGRADES.filter(u=>u.kind==="buyable").map(u=>
           <p key={u.id}>{u.name} — {u.cost}c (Night {u.stage}+) · {u.desc}{" "}
             <button style={btn} disabled={owned.includes(u.id)||coins<u.cost} onClick={()=>buy(u.id)}>
@@ -418,7 +487,7 @@ export default function App(){
         <strong style={{background:"linear-gradient(90deg,#ff007f,#7c3aed,#00f3ff)",WebkitBackgroundClip:"text",color:"transparent"}}>
           xFactor in Dreamworld — BUILD {DREAMWORLD_PROJECT.build}</strong>
         <span style={{fontSize:13}}>{hud.renderer} · {hud.tier} · {hud.fps}fps · {hud.draws} draws · {(hud.tris/1000).toFixed(0)}k tris ·
-          models {hud.loaded} · 🪙{hud.coins} · ❤️{hud.hp} · {(hud.progress*100).toFixed(0)}% · shots {shots}</span>
+          models {hud.loaded} · 🪙{hud.coins}{role!=="solo"?" shared":""} · ❤️{hud.hp}{role!=="solo"?" shared":""}{role==="guest"?` · 💔 Mortar ${mortarCd>0?mortarCd.toFixed(1)+"s":"READY — tap!"}`:""}{role==="host"?` · P1 ${aimMode} aim`:""} · {(hud.progress*100).toFixed(0)}% · shots {shots}</span>
         <button style={{...btn,padding:"6px 14px"}} onClick={()=>setScreen(screen==="pause"?"game":"pause")}>
           {screen==="pause"?"Resume":"Pause"}</button>
       </header>
