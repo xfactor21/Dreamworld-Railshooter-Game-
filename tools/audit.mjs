@@ -1,0 +1,23 @@
+
+// Perf/asset audit gate: bundle budgets, no single-file base64 game, manifest sanity.
+import { readdirSync, statSync, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+let fail = 0;
+const check = (ok, label) => { console.log(`${ok ? "PASS" : "FAIL"} ${label}`); if (!ok) fail++; };
+for (const app of ["dreamworld", "dream-engine"]) {
+  const dist = join("apps", app, "dist");
+  if (!existsSync(dist)) { console.log(`SKIP ${app} dist (not built)`); continue; }
+  const files = readdirSync(join(dist, "assets"));
+  const js = files.filter(f => f.endsWith(".js"));
+  const total = js.reduce((s, f) => s + statSync(join(dist, "assets", f)).size, 0);
+  const biggest = Math.max(...js.map(f => statSync(join(dist, "assets", f)).size));
+  check(total < 2_500_000, `${app} total JS ${(total/1e6).toFixed(2)}MB < 2.5MB`);
+  check(biggest < 1_200_000, `${app} biggest chunk ${(biggest/1e6).toFixed(2)}MB < 1.2MB (code-split, not one HTML)`);
+  const html = readFileSync(join(dist, "index.html"), "utf8");
+  check(html.length < 100_000, `${app} index.html ${(html.length/1024).toFixed(1)}KB — no embedded base64 game`);
+}
+const schema = readFileSync("packages/game-schema/src/index.ts", "utf8");
+check(schema.includes("playerBuildsKart: true"), "canon: player builds kart, xFactor rides");
+check(!/GEMINI|openai|anthropic/i.test(schema), "no AI keys/features in schema");
+console.log(fail ? `AUDIT FAIL (${fail})` : "AUDIT PASS");
+process.exit(fail ? 1 : 0);
