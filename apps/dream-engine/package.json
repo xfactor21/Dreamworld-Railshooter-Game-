@@ -1,6 +1,6 @@
 {
   "name": "@dreamworld/dream-engine",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,8 @@
     "@dreamworld/engine-core": "workspace:*",
     "@dreamworld/schema": "workspace:*",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "@dreamworld/game-logic": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "19.3.3",

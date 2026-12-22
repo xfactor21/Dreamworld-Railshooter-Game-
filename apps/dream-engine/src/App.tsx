@@ -1,6 +1,7 @@
 
 import { useMemo, useState } from "react";
 import { DREAMWORLD_PROJECT, createTemplateProject, validateProject, type GameProject } from "@dreamworld/schema";
+import { CUSTOM_PARTS, NIGHTS, TAVERN_DOORS, UPGRADES, nextLevelName, planWaves, validateTrack } from "@dreamworld/game-logic";
 
 /** Dream Engine — Rail Shooter Studio (production shell).
  *  Manages the same GameProject manifest the game consumes: edit worlds,
@@ -69,6 +70,20 @@ export default function App() {
           <p style={{ opacity: 0.7 }}>Gates: ≤250 draw calls, ≤25MB initial load — enforced by validation + CI audit.</p>
         </section>
       </div>
+      <section style={{ ...card, marginTop: 16 }}><h2>Phase 2 logic — waves, upgrades, doors (shared with game)</h2>
+        {NIGHTS.map(n => { const w = planWaves(n); return <div key={n.night} style={{ display: "flex", justifyContent: "space-between" }}>
+          <span>Night {n.night} {n.worldName}: {n.roster.map(r => r.name).join(" → ")}</span>
+          <span>{w.length} enemies · {new Set(w.map(x => x.wave)).size} waves · fire ×{n.enemyFireScale}</span></div>; })}
+        <p>Upgrades: {UPGRADES.filter(u => u.kind === "buyable").map(u => `${u.name} ${u.cost}c (Night ${u.stage}+)`).join(" · ")} — no lantern (removed 0.12)</p>
+        <p>Doors: {TAVERN_DOORS.map(d => `${d.sign} → ${d.dest}`).join(" · ")} · Kart parts: {CUSTOM_PARTS.length}</p>
+        <p>Track check (Night 1): {validateTrack(project.levels[1]?.trackPoints ?? []).ok ? "valid" : validateTrack(project.levels[1]?.trackPoints ?? []).reason}</p>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button style={btn} onClick={() => patch(p => { const name = nextLevelName(p.levels.map(l => l.name));
+            p.levels.push({ id: name.toLowerCase().replace(/\s+/g, "-") + "-" + p.levels.length, name, worldId: p.worlds[0]!.id, mode: "rail", enemyBudget: 36, durationSec: 180, trackPoints: [[0,0,0],[0,0,-120]] }); })}>+ Add level</button>
+          <button style={btn} onClick={() => patch(p => { const src = p.levels[p.levels.length - 1]!; const name = nextLevelName(p.levels.map(l => l.name));
+            p.levels.push({ ...structuredClone(src), id: src.id + "-copy-" + p.levels.length, name }); })}>Duplicate last level</button>
+          <button style={btn} onClick={() => patch(p => { if (p.levels.length > 1) p.levels.pop(); })}>Remove last level</button>
+        </div></section>
       <p style={{ opacity: 0.6 }}>Canon: {project.canon.wakingWorldTie}</p>
     </div>
   );

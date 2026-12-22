@@ -178,6 +178,9 @@ importers:
       '@dreamworld/engine-core':
         specifier: workspace:*
         version: link:../../packages/engine-core
+      '@dreamworld/game-logic':
+        specifier: workspace:*
+        version: link:../../packages/game-logic
       '@dreamworld/schema':
         specifier: workspace:*
         version: link:../../packages/game-schema
@@ -206,6 +209,9 @@ importers:
       '@dreamworld/engine-core':
         specifier: workspace:*
         version: link:../../packages/engine-core
+      '@dreamworld/game-logic':
+        specifier: workspace:*
+        version: link:../../packages/game-logic
       '@dreamworld/schema':
         specifier: workspace:*
         version: link:../../packages/game-schema
@@ -236,6 +242,8 @@ importers:
         version: 7.3.8
 
   packages/engine-core: {}
+
+  packages/game-logic: {}
 
   packages/game-schema: {}
 

@@ -28,7 +28,7 @@ export function validateProject(p: unknown): string[] {
   return e;
 }
 export const DREAMWORLD_PROJECT: GameProject = {
-  schemaVersion: SCHEMA_VERSION, id: "dreamworld", title: "xFactor in Dreamworld", build: "0.13.0",
+  schemaVersion: SCHEMA_VERSION, id: "dreamworld", title: "xFactor in Dreamworld", build: "0.13.1",
   canon: { playerBuildsKart: true, rider: "xFactor", wakingWorldTie: "Hint only: the kart you build in the dream is waiting in Chris's waking world. No spoilers." },
   worlds: [
     { id:"burrow", name:"Burrow Floor", palette:["#ff007f","#7c3aed","#00f3ff"], fogDensity:0.012 },
@@ -38,10 +38,10 @@ export const DREAMWORLD_PROJECT: GameProject = {
   ],
   levels: [
     { id:"hub", name:"Dream Central Tavern", worldId:"burrow", mode:"hub", enemyBudget:0, durationSec:0, trackPoints:[[0,0,0],[0,0,-40]] },
-    { id:"night-1", name:"Night 1 — Burrow Floor", worldId:"burrow", mode:"rail", enemyBudget:18, durationSec:180, trackPoints:[[0,0,0],[6,1,-60],[-8,2,-130],[0,4,-220]] },
-    { id:"night-2", name:"Night 2 — Neon Void", worldId:"neon-void", mode:"rail", enemyBudget:24, durationSec:210, trackPoints:[[0,0,0],[-10,3,-70],[10,6,-150],[0,8,-240]] },
-    { id:"night-3", name:"Night 3 — Clockwork Tower", worldId:"clockwork", mode:"rail", enemyBudget:28, durationSec:240, trackPoints:[[0,0,0],[8,10,-60],[-8,22,-130],[0,36,-210]] },
-    { id:"night-4", name:"Night 4 — Monolith", worldId:"monolith", mode:"boss", enemyBudget:16, durationSec:240, trackPoints:[[0,0,0],[0,2,-80],[0,6,-170],[0,10,-260]] },
+    { id:"night-1", name:"Night 1 — Burrow Floor", worldId:"burrow", mode:"rail", enemyBudget:36, durationSec:180, trackPoints:[[0,0,0],[6,1,-60],[-8,2,-130],[0,4,-220]] },
+    { id:"night-2", name:"Night 2 — Neon Void", worldId:"neon-void", mode:"rail", enemyBudget:36, durationSec:210, trackPoints:[[0,0,0],[-10,3,-70],[10,6,-150],[0,8,-240]] },
+    { id:"night-3", name:"Night 3 — Clockwork Tower", worldId:"clockwork", mode:"rail", enemyBudget:38, durationSec:240, trackPoints:[[0,0,0],[8,10,-60],[-8,22,-130],[0,36,-210]] },
+    { id:"night-4", name:"Night 4 — Monolith", worldId:"monolith", mode:"boss", enemyBudget:42, durationSec:240, trackPoints:[[0,0,0],[0,2,-80],[0,6,-170],[0,10,-260]] },
   ],
   kartParts: [
     {id:"tires-stock",slot:"tires",name:"Dream Tires",stage:1,color:"#111827"},

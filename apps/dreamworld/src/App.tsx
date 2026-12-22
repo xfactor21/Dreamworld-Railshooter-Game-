@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { DREAMWORLD_PROJECT } from "@dreamworld/schema";
 import { FixedLoop, PerfGovernor, QUALITY, detectQuality, detectRenderer, SaveStore } from "@dreamworld/engine-core";
+import { CoinBank, HUD_HINT, NIGHTS, TAVERN_DOORS, planWaves, seeRange } from "@dreamworld/game-logic";
 
 /** Production scaffolding proof: spline rail, player-built kart, xFactor rider,
  *  fixed-step sim, perf-governed quality. Legacy Omni3D gameplay ports behind
@@ -10,6 +11,14 @@ import { FixedLoop, PerfGovernor, QUALITY, detectQuality, detectRenderer, SaveSt
 export default function App() {
   const mount = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState({ fps: 0, tier: detectQuality(), renderer: "…", coins: 0 });
+  const [shots, setShots] = useState(0); const [runCoins, setRunCoins] = useState(0);
+  const bankRef = useRef(new CoinBank()); const spawns = planWaves(NIGHTS[0]!);
+  const range = seeRange(false, false); // underglow owned/on state lands with shop UI (Phase 3)
+  const tapFire = () => { // 0.12: manual tap only, never autofire; hit = nearest spawn in see-range window
+    setShots(n => n + 1);
+    const hit = spawns[shots % spawns.length];
+    if (hit && hit.forward <= range) { bankRef.current.kill(1); setRunCoins(bankRef.current.runCoins); }
+  };
   const [started, setStarted] = useState(false);
   useEffect(() => { detectRenderer().then(r => setHud(h => ({ ...h, renderer: r }))); }, []);
   useEffect(() => {
@@ -69,6 +78,12 @@ export default function App() {
         new THREE.Quaternion().setFromEuler(new THREE.Euler(i, i * 2, 0)), new THREE.Vector3(1, 1, 1));
       shards.setMatrixAt(i, m); }
     scene.add(shards);
+    const enemies = new THREE.InstancedMesh(new THREE.SphereGeometry(0.55, 14, 10),
+      new THREE.MeshStandardMaterial({ color: 0xff007f, emissive: 0xff007f, emissiveIntensity: 0.9 }), spawns.length);
+    spawns.forEach((sp, i) => { const base = curve.getPointAt(Math.min(0.98, sp.progress));
+      m.compose(new THREE.Vector3(base.x + sp.lateral * 0.35, base.y + sp.height * 0.4, base.z),
+        new THREE.Quaternion(), new THREE.Vector3(1, 1, 1)); enemies.setMatrixAt(i, m); });
+    scene.add(enemies);
     let progress = 0, frames = 0, fpsT = performance.now(), last = performance.now();
     const loop = new FixedLoop(60,
       dt => { progress = (progress + dt / level.durationSec) % 1; },
@@ -97,7 +112,7 @@ export default function App() {
       <header style={{ padding: 12, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <strong style={{ background: "linear-gradient(90deg,#ff007f,#7c3aed,#00f3ff)", WebkitBackgroundClip: "text", color: "transparent" }}>
           xFactor in Dreamworld — BUILD {DREAMWORLD_PROJECT.build}</strong>
-        <span>{hud.renderer} · {hud.tier} · {hud.fps} fps · {hud.coins} Chaos Coins</span>
+        <span>{hud.renderer} · {hud.tier} · {hud.fps} fps · {hud.coins + runCoins} Chaos Coins · shots {shots} · see {range}u</span>
       </header>
       {!started ? (
         <main style={{ flex: 1, display: "grid", placeItems: "center", padding: 24, textAlign: "center" }}>
@@ -107,10 +122,11 @@ export default function App() {
             <button onClick={() => setStarted(true)} style={{ padding: "14px 28px", borderRadius: 14, border: 0,
               background: "linear-gradient(90deg,#ff007f,#7c3aed)", color: "#fff", fontWeight: 800, cursor: "pointer" }}>
               BEGIN THE NIGHT</button>
+            <p style={{ opacity: 0.75 }}>{HUD_HINT} · {spawns.length} enemies Night 1 · doors: {TAVERN_DOORS.map(d => d.sign).join(" / ")}</p>
             <p style={{ opacity: 0.6 }}>{DREAMWORLD_PROJECT.worlds.map(w => w.name).join(" · ")}</p>
           </div>
         </main>
-      ) : <div ref={mount} style={{ flex: 1, minHeight: 0 }} />}
+      ) : <div ref={mount} onPointerDown={tapFire} style={{ flex: 1, minHeight: 0, touchAction: "none" }} />}
     </div>
   );
 }

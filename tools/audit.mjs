@@ -19,5 +19,8 @@ for (const app of ["dreamworld", "dream-engine"]) {
 const schema = readFileSync("packages/game-schema/src/index.ts", "utf8");
 check(schema.includes("playerBuildsKart: true"), "canon: player builds kart, xFactor rides");
 check(!/GEMINI|openai|anthropic/i.test(schema), "no AI keys/features in schema");
+const logic = readFileSync("packages/game-logic/src/index.ts", "utf8");
+check(!/id: "[^"]*lantern/.test(logic), "0.12: no lantern upgrade/part in catalogs");
+check(logic.includes("enemyCount: 42") && logic.includes("durationSec: 4"), "0.12 wave counts + exhaust 4s present");
 console.log(fail ? `AUDIT FAIL (${fail})` : "AUDIT PASS");
 process.exit(fail ? 1 : 0);
