@@ -782,3 +782,57 @@ class MemoryCoopTransport implements CoopTransport {
   }
   close(): void { this.hub.release(this); this.handlers.clear(); }
 }
+
+// ---------- xFactor weapon progression (0.16) ----------
+// He starts slow with a single thrown star; each Night upgrades the
+// launcher until Night 4+, where it IS his DREAMFALL X-Shuriken Launcher
+// (47 dmg / 380ms / mag 12 canon).
+export interface XWeaponTier { tier:number; name:string; damage:number; cooldownSec:number;
+  projectileSpeed:number; starScale:number; launcherScale:number; mag:number; desc:string }
+export const X_WEAPON_TIERS: XWeaponTier[] = [
+  { tier:1, name:"Single Star", damage:18, cooldownSec:0.95, projectileSpeed:55, starScale:0.8, launcherScale:0.55, mag:4,
+    desc:"One slow thrown X-star. He is still learning the dream." },
+  { tier:2, name:"Star Slinger", damage:26, cooldownSec:0.7, projectileSpeed:68, starScale:1, launcherScale:0.7, mag:6,
+    desc:"A crude slinger frame — faster stars, surer hands." },
+  { tier:3, name:"Proto-Launcher", damage:36, cooldownSec:0.52, projectileSpeed:80, starScale:1.2, launcherScale:0.85, mag:9,
+    desc:"The drum appears. Almost the weapon he carries in DREAMFALL." },
+  { tier:4, name:"X-Shuriken Launcher", damage:47, cooldownSec:0.38, projectileSpeed:95, starScale:1.45, launcherScale:1, mag:12,
+    desc:"His DREAMFALL weapon, fully formed: 47 dmg, 380ms, mag 12." },
+];
+/** Tier for a Night (1-based); nights beyond 4 keep the full launcher. */
+export function xWeaponForNight(night:number): XWeaponTier {
+  const n = Number.isFinite(night) ? Math.floor(night) : 1;
+  return X_WEAPON_TIERS[Math.min(X_WEAPON_TIERS.length, Math.max(1, n)) - 1]!;
+}
+/** Tier earned by nights already cleared (clear Night 1 -> ride Night 2
+ *  with tier 2). Replaying Night 1 after clearing it keeps the upgrade. */
+export function xWeaponForProgress(nightsCleared:number): XWeaponTier {
+  return xWeaponForNight((Number.isFinite(nightsCleared) ? Math.max(0, Math.floor(nightsCleared)) : 0) + 1);
+}
+
+// ---------- Controller (0.16): standard-mapping gamepad, pure mapping ----------
+export const PAD_DEADZONE = 0.18;
+export function padAxis(v:number, deadzone = PAD_DEADZONE): number {
+  if (!Number.isFinite(v) || Math.abs(v) <= deadzone) return 0;
+  const s = Math.sign(v); return s * Math.min(1, (Math.abs(v) - deadzone) / (1 - deadzone));
+}
+export interface PadState { aimX:number; aimY:number; moveX:number; moveY:number;
+  fire:boolean; confirm:boolean; back:boolean; pause:boolean; up:boolean; down:boolean; left:boolean; right:boolean }
+/** Map a standard-mapping gamepad snapshot (axes/buttons arrays) to game
+ *  intent. Left stick/dpad = menu + hub move, right stick (or left) = aim,
+ *  RT/R2 or A or RB = fire/confirm, B = back, Start = pause. */
+export function mapGamepad(axes: readonly number[], buttons: readonly {pressed:boolean;value:number}[]): PadState {
+  const ax = (i:number)=>padAxis(axes[i] ?? 0);
+  const btn = (i:number)=>!!buttons[i]?.pressed || (buttons[i]?.value ?? 0) > 0.4;
+  const lx=ax(0), ly=ax(1), rx=ax(2), ry=ax(3);
+  return {
+    aimX: rx || lx, aimY: ry || ly, moveX: lx, moveY: ly,
+    fire: btn(7) || btn(5) || btn(0), confirm: btn(0), back: btn(1), pause: btn(9),
+    up: btn(12) || ly < -0.55, down: btn(13) || ly > 0.55,
+    left: btn(14) || lx < -0.55, right: btn(15) || lx > 0.55,
+  };
+}
+/** Menu focus step from pad intent: +1 down/right, -1 up/left, else 0. */
+export function padMenuStep(p: Pick<PadState,"up"|"down"|"left"|"right">): number {
+  return (p.down || p.right ? 1 : 0) - (p.up || p.left ? 1 : 0);
+}

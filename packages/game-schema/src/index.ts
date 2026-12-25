@@ -1,12 +1,12 @@
 /**
  * GameProject manifest — single source of truth shared by game + Dream Engine.
- * Phase 3-5 (build 0.15.0): Wonderland Night 1 encounters, streamed GLB asset
+ * 0.16.0: The Queen's Crooked Court (Night 1) encounters, streamed GLB asset
  * manifest entries, and validation gates for encounter ordering/scale/altitude.
  * Asset entries marked `placeholder: false` are manifest slots with realistic
  * streamed-byte estimates — they are NOT shipped models yet.
  */
 export const SCHEMA_VERSION = 2;
-export const BUILD_VERSION = "0.15.0";
+export const BUILD_VERSION = "0.16.0";
 export type Vec3 = [number, number, number];
 
 export interface KartPart { id: string; slot: "tires"|"rims"|"underglow"|"headlight"|"spoiler"|"shield"|"turbo"|"exhaust"; name: string; stage: number; color: string; }
@@ -14,8 +14,8 @@ export interface WorldDef { id: string; name: string; palette: [string,string,st
 
 /** Featured set-piece encounters (distinct from the wave/spawn budget). */
 export type EncounterKind =
-  | "card-knight-sentry" | "card-knight-spades" | "mad-teapot"
-  | "cheshire" | "mad-hatter" | "red-queen" | "alice-caged";
+  | "card-knight-sentry" | "card-knight-spades" | "card-knight-hearts" | "mad-teapot"
+  | "cheshire" | "mad-hatter" | "phantom-trickster" | "red-queen" | "alice-caged";
 export type EncounterRole = "enemy" | "mini-boss" | "boss" | "cameo";
 export type Locomotion = "ground" | "air" | "air-ground";
 export interface EncounterDef {
@@ -165,7 +165,7 @@ export function migrateProject(raw: unknown): GameProject {
     o.schemaVersion = SCHEMA_VERSION;
     o.assets = Array.isArray(o.assets) ? o.assets : [];
     for (const l of o.levels ?? []) if (!Array.isArray(l.encounters)) l.encounters = [];
-    // A migrated Dreamworld save picks up the 0.15.0 Wonderland data.
+    // A migrated Dreamworld save picks up the current Crooked Court data.
     if (o.id === "dreamworld") {
       const fresh = structuredClone(DREAMWORLD_PROJECT);
       o.build = BUILD_VERSION; o.assets = fresh.assets;
@@ -187,6 +187,9 @@ export const WONDERLAND_ENCOUNTERS: EncounterDef[] = [
   { id:"card-knight-spades", kind:"card-knight-spades", name:"Card Knight — Spades", role:"enemy", hostile:true,
     at:0.15, position:[9,5,-145], altitude:5, scale:2.4, hp:120, locomotion:"air-ground",
     patrolRadius:6, patrolPeriodSec:5, assetId:"wonderland-card-knight-spades", dialogueCue:"spades-ambush" },
+  { id:"card-knight-hearts", kind:"card-knight-hearts", name:"Card Knight — Hearts", role:"enemy", hostile:true,
+    at:0.20, position:[-10,6,-192], altitude:6, scale:2.5, hp:150, locomotion:"air-ground",
+    patrolRadius:6, patrolPeriodSec:5, assetId:"wonderland-card-knight-hearts", dialogueCue:"hearts-guard" },
   { id:"mad-teapot", kind:"mad-teapot", name:"Mad Teapot", role:"mini-boss", hostile:true,
     at:0.25, position:[-11,6,-240], altitude:6, scale:3.2, hp:260, locomotion:"air-ground",
     patrolRadius:8, patrolPeriodSec:7, assetId:"wonderland-mad-teapot", dialogueCue:"teapot-party" },
@@ -208,6 +211,9 @@ export const WONDERLAND_ENCOUNTERS: EncounterDef[] = [
   { id:"cheshire-2", kind:"cheshire", name:"Cheshire Cat", role:"enemy", hostile:true,
     at:0.75, position:[-12,10,-720], altitude:10, scale:2.8, hp:220, locomotion:"air-ground",
     patrolRadius:10, patrolPeriodSec:8, assetId:"wonderland-cheshire" },
+  { id:"phantom-trickster", kind:"phantom-trickster", name:"Phantom Trickster", role:"mini-boss", hostile:true,
+    at:0.80, position:[0,11,-768], altitude:11, scale:2.2, hp:520, locomotion:"air-ground",
+    patrolRadius:12, patrolPeriodSec:6, assetId:"wonderland-phantom-trickster", dialogueCue:"trickster-elite" },
   { id:"mad-hatter-2", kind:"mad-hatter", name:"Mad Hatter", role:"mini-boss", hostile:true,
     at:0.83, position:[10,7,-797], altitude:7, scale:3.0, hp:380, locomotion:"air-ground",
     patrolRadius:7, patrolPeriodSec:6, assetId:"wonderland-mad-hatter" },
@@ -216,7 +222,7 @@ export const WONDERLAND_ENCOUNTERS: EncounterDef[] = [
     at:0.86, position:[-28,12,-826], altitude:0, scale:1.4, hp:0, locomotion:"ground",
     patrolRadius:0, patrolPeriodSec:12, assetId:"wonderland-alice-caged", dialogueCue:"alice-cage" },
   { id:"red-queen", kind:"red-queen", name:"Red Queen", role:"boss", hostile:true,
-    at:0.93, position:[0,5,-893], altitude:5, scale:4.5, hp:900, locomotion:"air-ground",
+    at:0.93, position:[0,5,-893], altitude:5, scale:7, hp:1500, locomotion:"air-ground",
     patrolRadius:9, patrolPeriodSec:9, assetId:"wonderland-red-queen", dialogueCue:"queen-finale" },
 ];
 
@@ -231,8 +237,8 @@ export const DREAMWORLD_PROJECT: GameProject = {
   ],
   levels: [
     { id:"hub", name:"Dream Central Tavern", worldId:"burrow", mode:"hub", enemyBudget:0, durationSec:0, trackPoints:[[0,0,0],[0,0,-40]], encounters:[] },
-    // Night 1 Wonderland: ~960u+ rail (4x+ the old ~222u), 480s ride.
-    { id:"night-1", name:"Night 1 — Wonderland Burrow", worldId:"burrow", mode:"rail", enemyBudget:36, durationSec:480,
+    // Night 1 The Queen's Crooked Court (Dreamworld's Wonderland): ~960u+ rail (4x+ the old ~222u), 480s ride.
+    { id:"night-1", name:"Night 1 — The Queen's Crooked Court", worldId:"burrow", mode:"rail", enemyBudget:36, durationSec:480,
       trackPoints:[
         [0,0,0],[10,1,-60],[-6,2,-120],[-16,3,-180],[-4,5,-240],[14,7,-300],[20,9,-360],[6,8,-420],
         [-12,10,-480],[-22,12,-540],[-8,11,-600],[12,13,-660],[18,15,-720],[4,14,-780],[-10,12,-840],[-4,10,-900],[0,8,-960],
@@ -251,14 +257,17 @@ export const DREAMWORLD_PROJECT: GameProject = {
     {id:"turbo-chaos",slot:"turbo",name:"Chaos Turbo",stage:4,color:"#f59e0b"},
   ],
   assets: [
-    wonderlandAsset("wonderland-card-knight-sentry", "card-knight-sentry", 1_391_512),
-    wonderlandAsset("wonderland-card-knight-spades", "card-knight-spades", 1_442_092),
-    wonderlandAsset("wonderland-mad-teapot", "neon-royal-teapot", 1_982_080),
-    wonderlandAsset("wonderland-cheshire", "cheshire-hq", 1_596_388),
-    wonderlandAsset("wonderland-mad-hatter", "mad-hatter-brute", 2_066_228),
-    wonderlandAsset("wonderland-alice-caged", "alice-b", 3_127_812),
-    wonderlandAsset("wonderland-red-queen", "red-queen", 2_596_968),
-    wonderlandAsset("wonderland-xfactor", "xfactor", 2_440_832),
+    wonderlandAsset("wonderland-card-knight-sentry", "card-knight-sentry", 297924),
+    wonderlandAsset("wonderland-card-knight-spades", "card-knight-spades", 311972),
+    wonderlandAsset("wonderland-mad-teapot", "neon-royal-teapot", 447224),
+    wonderlandAsset("wonderland-cheshire", "cheshire-hq", 344824),
+    wonderlandAsset("wonderland-mad-hatter", "mad-hatter-brute", 437140),
+    wonderlandAsset("wonderland-alice-caged", "alice-b", 1033432),
+    wonderlandAsset("wonderland-red-queen", "red-queen", 1181392),
+    wonderlandAsset("wonderland-card-knight-hearts", "card-knight-hearts", 310980),
+    wonderlandAsset("wonderland-phantom-trickster", "phantom-trickster", 524832),
+    wonderlandAsset("wonderland-xfactor", "xfactor", 1292080),
+    wonderlandAsset("wonderland-x-shuriken-launcher", "x-shuriken-launcher", 107384),
   ],
   budgets: { drawCalls: 220, triangles: 900000, textureMB: 128, initialLoadMB: 20, targetFps: 60 },
 };

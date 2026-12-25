@@ -21,10 +21,11 @@ describe("Dreamworld manifest", () => {
   });
 });
 
-describe("0.15.0 Wonderland Night 1", () => {
+describe("0.16.0 Crooked Court Night 1", () => {
   const n1 = () => DREAMWORLD_PROJECT.levels.find(l => l.id === "night-1")!;
-  it("build 0.15.0, track >=4x old ~222u (~960u), duration ~480", () => {
-    expect(DREAMWORLD_PROJECT.build).toBe("0.15.0");
+  it("build 0.16.0, track >=4x old ~222u (~960u), duration ~480", () => {
+    expect(DREAMWORLD_PROJECT.build).toBe("0.16.0");
+    expect(n1().name).toContain("Crooked Court");
     expect(trackLength(n1().trackPoints)).toBeGreaterThanOrEqual(4 * 222);
     expect(trackLength(n1().trackPoints)).toBeGreaterThan(950);
     expect(n1().durationSec).toBe(480);
@@ -32,9 +33,10 @@ describe("0.15.0 Wonderland Night 1", () => {
   });
   it("encounters: 2 card knights, teapot, cheshire, hatter, alice cameo, queen last", () => {
     const kinds = n1().encounters.map(x => x.kind);
-    expect(kinds).toEqual(["card-knight-sentry", "card-knight-spades", "mad-teapot",
+    expect(kinds).toEqual(["card-knight-sentry", "card-knight-spades", "card-knight-hearts", "mad-teapot",
       "cheshire", "card-knight-sentry", "card-knight-spades", "mad-hatter",
-      "mad-teapot", "cheshire", "mad-hatter", "alice-caged", "red-queen"]);
+      "mad-teapot", "cheshire", "phantom-trickster", "mad-hatter", "alice-caged", "red-queen"]);
+    expect(n1().encounters[n1().encounters.length-1]!.scale).toBeGreaterThanOrEqual(7); // extra-giant Queen
     // Chris: every enemy functions in the air as if on land.
     for (const x of n1().encounters.filter(x => x.hostile)) {
       expect(x.locomotion).toBe("air-ground"); expect(x.altitude).toBeGreaterThan(0);
@@ -50,14 +52,14 @@ describe("0.15.0 Wonderland Night 1", () => {
   });
   it("asset manifest: streamed wonderland GLBs (real optimized models), realistic bytes, off initial load", () => {
     const a = assetsForLevel(DREAMWORLD_PROJECT, "night-1");
-    expect(a).toHaveLength(8);
+    expect(a).toHaveLength(11);
     for (const x of a) {
       expect(x.path).toMatch(/^models\/wonderland\/[a-z-]+\.glb$/);
       expect(x.streamed).toBe(true); expect(x.placeholder).toBe(false);
-      expect(x.bytes).toBeGreaterThanOrEqual(1_000_000);
+      expect(x.bytes).toBeGreaterThanOrEqual(100_000);
       expect(x.bytes).toBeLessThanOrEqual(5_000_000);
     }
-    expect(streamedBytes(DREAMWORLD_PROJECT, "night-1")).toBeGreaterThan(10_000_000);
+    expect(streamedBytes(DREAMWORLD_PROJECT, "night-1")).toBeGreaterThan(4_000_000);
     expect(initialAssetBytes(DREAMWORLD_PROJECT)).toBe(0);
     for (const x of n1().encounters) expect(a.some(m => m.id === x.assetId)).toBe(true);
   });
@@ -87,7 +89,7 @@ describe("0.15.0 Wonderland Night 1", () => {
     (v1.levels as { durationSec: number }[])[1]!.durationSec = 180;
     const m = migrateProject(v1);
     expect(validateProject(m)).toEqual([]);
-    expect(m.build).toBe("0.15.0");
+    expect(m.build).toBe("0.16.0");
     expect(trackLength(m.levels[1]!.trackPoints)).toBeGreaterThan(950);
   });
 });

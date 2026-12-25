@@ -173,7 +173,7 @@ export default function App() {
         <button style={btn} onClick={() => { const t = prompt("New rail shooter title?"); if (t) { persist([...projects, createTemplateProject(t)]); setSel(projects.length); } }}>+ New game from template</button>
         <button style={btn} onClick={exportJson}>Export project JSON</button>
         <label style={btn}>Import<input type="file" accept=".json" hidden onChange={e => e.target.files?.[0] && importJson(e.target.files[0])} /></label>
-        <button style={btn} onClick={() => { persist([structuredClone(DREAMWORLD_PROJECT)]); setSel(0); setLevelId("night-1"); setMsg("Reset to shipped 0.14.0 Wonderland data"); }}>Reset to 0.14.0 data</button>
+        <button style={btn} onClick={() => { persist([structuredClone(DREAMWORLD_PROJECT)]); setSel(0); setLevelId("night-1"); setMsg("Reset to shipped 0.16.0 Crooked Court data"); }}>Reset to 0.16.0 data</button>
       </div>
       {msg && <p role="status">{msg}</p>}
       <p style={{ color: errors.length ? "#f87171" : "#34d399" }}>

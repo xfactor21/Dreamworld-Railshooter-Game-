@@ -4,7 +4,7 @@
 // Local optimized copies (tools/optimize-wonderland-models.py) are kept.
 import { mkdirSync, existsSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-const SRC = "https://dreamfall.planet-x.co/models";
+const SRC = "https://dreamfall.planet-x.co/models" // legacy fallback; 0.16 ships .gz.b64 + tools/decode-assets.mjs;
 const MAP = {
   "card-knight-sentry.glb": "enemies/card-knight-sentry.glb",
   "card-knight-spades.glb": ["operators/card-knight-spades.glb", "enemies/card-knight-sentry.glb"],

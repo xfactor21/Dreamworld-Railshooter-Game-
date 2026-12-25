@@ -25,7 +25,7 @@ check(logic.includes("enemyCount: 42") && logic.includes("durationSec: 4"), "0.1
 // Wonderland model streaming gate (0.14): optimized GLBs, lazy-loaded by proximity.
 {
   const dir = join("apps", "dreamworld", "public", "models", "wonderland");
-  const need = ["card-knight-sentry","card-knight-spades","neon-royal-teapot","cheshire-hq","mad-hatter-brute","red-queen","alice-b","xfactor"];
+  const need = ["card-knight-sentry","card-knight-spades","card-knight-hearts","phantom-trickster","x-shuriken-launcher","neon-royal-teapot","cheshire-hq","mad-hatter-brute","red-queen","alice-b","xfactor"];
   let total = 0;
   for (const n of need) {
     const f = join(dir, n + ".glb");
@@ -34,7 +34,7 @@ check(logic.includes("enemyCount: 42") && logic.includes("durationSec: 4"), "0.1
   }
   check(total < 18_000_000, `wonderland models total ${(total/1e6).toFixed(1)}MB < 18MB streamed (not initial)`);
   const app = readFileSync(join("apps","dreamworld","src","App.tsx"), "utf8");
-  for (const token of ["red-queen","alice-b","Caged_Idle","card-knight-spades","mad-hatter-brute","cheshire-hq","neon-royal-teapot"])
+  for (const token of ["red-queen","alice-b","Caged_Idle","card-knight-spades","card-knight-hearts","phantom-trickster","mad-hatter-brute","cheshire-hq","neon-royal-teapot","x-shuriken-launcher","mapGamepad","Crooked Court","Weapon_Fire"])
     check(app.includes(token), `game wires ${token}`);
 }
 

@@ -5,7 +5,9 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { DREAMWORLD_PROJECT } from "@dreamworld/schema";
 import { FixedLoop, PerfGovernor, QUALITY, detectQuality, detectRenderer, SaveStore } from "@dreamworld/engine-core";
-import { CoinBank, HUD_HINT, NIGHTS, TAVERN_DOORS, UPGRADES, buyUpgrade, planWaves, seeRange } from "@dreamworld/game-logic";
+import { CoinBank, HUD_HINT, NIGHTS, TAVERN_DOORS, UPGRADES, buyUpgrade, mapGamepad, padMenuStep, planWaves, seeRange, xWeaponForProgress } from "@dreamworld/game-logic";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import XFactorViewer from "./XFactorViewer";
 import Peer, { type DataConnection } from "peerjs";
 
 /** Dreamworld 0.14 — Phase 3-5 production shell.
@@ -19,6 +21,8 @@ type EncDef = { id:string; name:string; model:string; progress:number; lateral:n
 const KIND_MODEL: Record<string,{model:string;walk:string;attack:string;idle:string;damage:number;coins:number}> = {
   "card-knight-sentry":{model:"card-knight-sentry",walk:"Walk",attack:"Attack",idle:"Idle",damage:6,coins:3},
   "card-knight-spades":{model:"card-knight-spades",walk:"Walk",attack:"Attack",idle:"Idle",damage:7,coins:3},
+  "card-knight-hearts":{model:"card-knight-hearts",walk:"Walk",attack:"Attack",idle:"Idle",damage:8,coins:4},
+  "phantom-trickster":{model:"phantom-trickster",walk:"Walk",attack:"Attack_Scepter",idle:"Idle",damage:14,coins:12},
   "mad-teapot":{model:"neon-royal-teapot",walk:"Walk",attack:"Attack",idle:"Idle",damage:9,coins:5},
   "cheshire":{model:"cheshire-hq",walk:"Walk",attack:"Attack",idle:"Idle",damage:10,coins:5},
   "mad-hatter":{model:"mad-hatter-brute",walk:"skip_maniacal",attack:"hat_throw",idle:"dance",damage:11,coins:7},
@@ -33,12 +37,12 @@ const ENCOUNTERS: EncDef[] = DREAMWORLD_PROJECT.levels[1]!.encounters
 const DIALOGUE: [number,string][] = [[.02,"xFactor: You built this kart. I just ride it — hold on."],
   [.13,"xFactor: Card Knights. In the sky. Standing on nothing, fighting like it's solid ground."],
   [.27,"xFactor: That teapot is pouring something I do NOT want to taste."],
-  [.38,"xFactor: Cheshire's grinning. That cage drifting back there… forget it. Eyes forward."],
+  [.38,"xFactor: That cage drifting out there… someone's in it. Not our road. Eyes forward."],
   [.58,"xFactor: Hatter's throwing more than hats now."],
-  [.78,"xFactor: There she is again, in the cage. Somebody's keeping Alice for later."],
-  [.9,"Red Queen: OFF WITH THEIR HEADS!"],[.97,"xFactor: We ride out of her court — together."]];
+  [.78,"xFactor: The cage again. Whatever she's keeping, it's for later. The Queen guards the way OUT."],
+  [.9,"Red Queen: NO ONE LEAVES MY REALM! OFF WITH THEIR HEADS!"],[.97,"xFactor: We ride out of her court — together."]];
 const MODEL_BASE = "/models/wonderland/";
-type Screen = "hub"|"shop"|"guide"|"settings"|"game"|"pause"|"win"|"lose";
+type Screen = "hub"|"shop"|"guide"|"settings"|"nightmare"|"hall"|"game"|"pause"|"win"|"lose";
 
 export default function App(){
   const mount=useRef<HTMLDivElement>(null);
@@ -50,6 +54,11 @@ export default function App(){
   const [coopStatus,setCoopStatus]=useState("Solo — or host/join online coop (two phones, same kart)");
   const [aimMode,setAimMode]=useState<"auto"|"manual">("manual");
   const [mortarCd,setMortarCd]=useState(0);
+  const [padName,setPadName]=useState("");
+  const [reticle,setReticle]=useState({x:.5,y:.45,on:false});
+  const [aliceHelp,setAliceHelp]=useState(false);
+  const screenRef=useRef(screen); screenRef.current=screen;
+  const reticleRef=useRef(reticle); reticleRef.current=reticle;
   const connRef=useRef<DataConnection|null>(null); const peerRef=useRef<Peer|null>(null);
   const roleRef=useRef(role); roleRef.current=role;
   const aimRef=useRef(aimMode); aimRef.current=aimMode;
@@ -79,6 +88,42 @@ export default function App(){
     if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});},[]);
   const buy=(id:string)=>{const r=buyUpgrade({coins,owned,underglowOn:false,night:1},id);
     if(r.ok){setCoins(r.state.coins);setOwned(r.state.owned);saveRef.current.chaosCoins=r.state.coins;new SaveStore().save(saveRef.current);}};
+  // Controller everywhere: menus (dpad/stick + A/B), hub/town/hall orbit
+  // (viewer reads stick), gameplay aim reticle + RT/A fire, Start pause.
+  useEffect(()=>{
+    let raf=0; const prev={fire:false,confirm:false,back:false,pause:false,step:0};
+    const onPad=(e:GamepadEvent)=>setPadName(e.gamepad.id.slice(0,42));
+    addEventListener("gamepadconnected",onPad);
+    const tick=()=>{raf=requestAnimationFrame(tick);
+      const pad=[...navigator.getGamepads?.()??[]].find(Boolean); if(!pad)return;
+      if(!padName)setPadName(pad.id.slice(0,42));
+      const p=mapGamepad(pad.axes,pad.buttons); const scr=screenRef.current;
+      if(scr==="game"){
+        const r=reticleRef.current;
+        const nx=Math.min(.98,Math.max(.02,r.x+p.aimX*.016)), ny=Math.min(.95,Math.max(.05,r.y+p.aimY*.016));
+        if(nx!==r.x||ny!==r.y||!r.on)setReticle({x:nx,y:ny,on:true});
+        if(p.fire&&!prev.fire)fireRef.current?.(nx*innerWidth,ny*innerHeight);
+        if(p.pause&&!prev.pause)setScreen("pause");
+      }else if(scr==="pause"){
+        if((p.pause&&!prev.pause)||(p.confirm&&!prev.confirm))setScreen("game");
+        if(p.back&&!prev.back)setScreen("hub");
+      }else{
+        const step=padMenuStep(p);
+        if(step&&step!==prev.step){
+          const els=[...document.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+          const i=els.indexOf(document.activeElement as HTMLButtonElement);
+          els[(i+step+els.length)%els.length]?.focus();
+        }
+        prev.step=step;
+        if(p.confirm&&!prev.confirm)(document.activeElement as HTMLButtonElement)?.click?.();
+        if(p.back&&!prev.back&&scr!=="hub")setScreen("hub");
+      }
+      prev.fire=p.fire;prev.confirm=p.confirm;prev.back=p.back;prev.pause=p.pause;
+    };
+    raf=requestAnimationFrame(tick);
+    return()=>{cancelAnimationFrame(raf);removeEventListener("gamepadconnected",onPad);};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[padName]);
   useEffect(()=>{
     if(screen!=="game"&&screen!=="pause")return; if(!mount.current)return;
     pauseRef.current=screen==="pause"; if(screen==="pause")return;
@@ -94,6 +139,7 @@ export default function App(){
     renderer.setSize(mount.current.clientWidth,mount.current.clientHeight);
     renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15;
     renderer.outputColorSpace=THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     mount.current.appendChild(renderer.domElement);
     const scene=new THREE.Scene(); scene.background=new THREE.Color(0x12042b);
     scene.fog=new THREE.FogExp2(0x1b0638,0.0058);
@@ -113,7 +159,8 @@ export default function App(){
     const moonGlow=new THREE.Mesh(new THREE.CircleGeometry(78,40),new THREE.MeshBasicMaterial({color:0xf59e0b,transparent:true,opacity:.18,fog:false}));
     moonGlow.position.copy(moon.position).z-=2; scene.add(moonGlow);
     scene.add(new THREE.HemisphereLight(0xa78bfa,0x1e1b4b,1.25));
-    const key=new THREE.DirectionalLight(0xffffff,2.4); key.position.set(30,60,20); scene.add(key);
+    const key=new THREE.DirectionalLight(0xffffff,2.4); key.position.set(30,60,20); key.castShadow=true;
+    key.shadow.mapSize.set(1024,1024); key.shadow.camera.left=-45;key.shadow.camera.right=45;key.shadow.camera.top=45;key.shadow.camera.bottom=-45;key.shadow.camera.far=220; scene.add(key,key.target);
     const rim=new THREE.DirectionalLight(0xff007f,1.1); rim.position.set(-40,20,-60); scene.add(rim);
     // --- Visual pass 2: checker Wonderland floor far below + instanced islands/crystals/arches ---
     const cv=document.createElement("canvas"); cv.width=cv.height=128; const cx=cv.getContext("2d")!;
@@ -192,7 +239,7 @@ export default function App(){
     mortarHeart.position.set(.35,1.35,.72);p2.add(mortarHeart);
     p2.visible=roleRef.current!=="solo";
     // --- Model streaming cache (proximity load, clone skinned) ---
-    const loader=new GLTFLoader();
+    const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
     const cache=new Map<string,Promise<{scene:THREE.Group;animations:THREE.AnimationClip[]}>>();
     const loadModel=(name:string)=>{let p=cache.get(name);
       if(!p){p=loader.loadAsync(`${MODEL_BASE}${name}.glb`).then(g=>({scene:g.scene,animations:g.animations}));
@@ -202,13 +249,16 @@ export default function App(){
       const s=targetH/Math.max(.001,size.y);obj.scale.setScalar(s);
       const box2=new THREE.Box3().setFromObject(obj);obj.position.y-=box2.min.y;return obj;};
     let riderMixer:THREE.AnimationMixer|null=null;let riderShoot:THREE.AnimationAction|null=null;
-    loadModel("xfactor").then(g=>{const r=normalize(SkeletonUtils.clone(g.scene)as THREE.Group,1.6);
-      r.traverse(o=>{if(/stripe|pocket|tuft|swoosh|zipper|drawstring|bag_|back_text|cuff_bunch|knee_strap|shoe_tongue|shoe_toecap/.test(o.name))o.visible=false;});
+    loadModel("xfactor").then(async g=>{const r=normalize(SkeletonUtils.clone(g.scene)as THREE.Group,1.7);
+      r.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=true;});
       r.position.set(0,.78,-.35);r.rotation.y=0;kart.add(r);riderFallback.visible=false;
       riderMixer=new THREE.AnimationMixer(r);
-      const idle=g.animations.find(a=>a.name==="gun_idle")??g.animations[0];
+      const idle=g.animations.find(a=>a.name==="Weapon_Idle")??g.animations.find(a=>a.name==="Idle")??g.animations[0];
       if(idle)riderMixer.clipAction(idle).play();
-      const sh=g.animations.find(a=>a.name==="shoot");if(sh){riderShoot=riderMixer.clipAction(sh);riderShoot.setLoop(THREE.LoopOnce,1);}
+      const sh=g.animations.find(a=>a.name==="Weapon_Fire");if(sh){riderShoot=riderMixer.clipAction(sh);riderShoot.setLoop(THREE.LoopOnce,1);}
+      try{const lg=await loadModel("x-shuriken-launcher");const socket=r.getObjectByName("WeaponSocket_R");
+        if(socket){const l=SkeletonUtils.clone(lg.scene)as THREE.Group;
+          l.scale.setScalar(xWeaponForProgress(saveRef.current.nightsCleared).launcherScale);socket.add(l);}}catch{}
     }).catch(()=>{});
     // --- Encounters on air-ground platforms ---
     type Enc={def:EncDef;group:THREE.Group;platform:THREE.Group;mixer:THREE.AnimationMixer|null;
@@ -225,9 +275,9 @@ export default function App(){
       const platform=new THREE.Group();platform.position.y=-.35;group.add(platform);
       const disc=new THREE.Mesh(platGeo,new THREE.MeshStandardMaterial({color:def.boss?0x7f1d1d:0x312e81,
         emissive:def.boss?0xff0033:0x7c3aed,emissiveIntensity:.5,flatShading:true,roughness:.6}));
-      disc.scale.setScalar(def.boss?2.1:1);platform.add(disc);
+      disc.scale.setScalar(def.boss?3.4:1);disc.receiveShadow=true;platform.add(disc);
       const ring=new THREE.Mesh(ringGeo,new THREE.MeshStandardMaterial({color:0x00f3ff,emissive:0x00f3ff,emissiveIntensity:1.6}));
-      ring.rotation.x=Math.PI/2;ring.scale.setScalar(def.boss?2.1:1);platform.add(ring);
+      ring.rotation.x=Math.PI/2;ring.scale.setScalar(def.boss?3.4:1);platform.add(ring);
       const blob=new THREE.Mesh(new THREE.CircleGeometry(def.boss?5:2.6,24),
         new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.42,depthWrite:false}));
       blob.rotation.x=-Math.PI/2;blob.position.y=.06;platform.add(blob);
@@ -242,7 +292,7 @@ export default function App(){
       e.actions[e.current]?.fadeOut(.18);const a=e.actions[name]!;a.reset().fadeIn(.18).play();e.current=name;};
     const ensureLoaded=(e:Enc)=>{if(e.loading||e.loaded)return;e.loading=true;
       loadModel(e.def.model).then(g=>{const obj=normalize(SkeletonUtils.clone(g.scene)as THREE.Group,e.def.height);
-        obj.traverse(o=>{if(o instanceof THREE.Mesh){o.frustumCulled=true;
+        obj.traverse(o=>{if(o instanceof THREE.Mesh){o.frustumCulled=true;o.castShadow=true;
           const mt=o.material as THREE.MeshStandardMaterial;if(mt&&"emissiveIntensity"in mt)mt.emissiveIntensity=Math.max(mt.emissiveIntensity??0,.38);}});
         e.group.add(obj);e.mixer=new THREE.AnimationMixer(obj);
         for(const clip of g.animations)e.actions[clip.name]=e.mixer.clipAction(clip);
@@ -274,7 +324,7 @@ export default function App(){
     // --- Pooled projectiles + hit particles ---
     type Proj={mesh:THREE.Mesh;vel:THREE.Vector3;life:number;hostile:boolean};
     const projs:Proj[]=[];
-    for(let i=0;i<48;i++){const mesh=new THREE.Mesh(new THREE.SphereGeometry(.17,10,8),
+    for(let i=0;i<48;i++){const mesh=new THREE.Mesh(new THREE.OctahedronGeometry(.24),
       new THREE.MeshBasicMaterial({color:0x00f3ff}));mesh.visible=false;scene.add(mesh);
       projs.push({mesh,vel:new THREE.Vector3(),life:0,hostile:false});}
     const fireProj=(from:THREE.Vector3,to:THREE.Vector3,speedP:number,hostile:boolean,color:number)=>{
@@ -289,6 +339,8 @@ export default function App(){
       pPos.set([at.x,at.y,at.z],i*3);pVel.set([(Math.random()-.5)*9,Math.random()*7,(Math.random()-.5)*9],i*3);pLife[i]=.7;}};
     // --- Shooting: tap raycast, never autofire ---
     const bank=new CoinBank();let playerHp=100,progress=0,shake=0,finished=false;
+    const weapon=xWeaponForProgress(saveRef.current.nightsCleared); let lastShotAt=-9;
+    const sfx=(f:string,v=.5)=>{try{const a=new Audio(`/audio/${f}`);a.volume=v;a.play().catch(()=>{});}catch{}};
     const ray=new THREE.Raycaster();
     let mortarReadyAt=0;
     const damageEnc=(e:Enc,dmg:number,at:THREE.Vector3)=>{if(!e.alive)return;e.hp-=dmg;e.flash=1;burst(at,12);
@@ -313,6 +365,7 @@ export default function App(){
     };
     fireRef.current=(clientX,clientY)=>{if(finished)return;
       const isGuest=roleRef.current==="guest";
+      if(!isGuest&&elapsed-lastShotAt<weapon.cooldownSec)return; lastShotAt=elapsed; sfx(weapon.tier>=3?"launcher_fire_1.wav":"star_throw_1.wav",.45);
       if(isGuest&&elapsed<mortarReadyAt)return; // mortar still reloading
       setShots(n=>n+1);
       const rect=renderer.domElement.getBoundingClientRect();
@@ -332,9 +385,9 @@ export default function App(){
         fireProj(from.clone().add(new THREE.Vector3(.6,.6,0)),at,30,false,0xff77cc);
         sendCoop({t:"mortar",x:at.x,y:at.y,z:at.z});return;}
       if(hits[0]){const e=hits[0].object.userData.enc as Enc;const at=hits[0].point;
-        fireProj(from,at,90,false,0x00f3ff);damageEnc(e,26,at);
+        fireProj(from,at,weapon.projectileSpeed,false,0xff2d95);damageEnc(e,weapon.damage,at);sfx("projectile_impact_1.wav",.3);
       }else{const to=ray.ray.origin.clone().add(ray.ray.direction.clone().multiplyScalar(80));
-        fireProj(from,to,90,false,0x00f3ff);}
+        fireProj(from,to,weapon.projectileSpeed,false,0xff2d95);}
     };
     let frames=0,fpsT=performance.now(),last=performance.now(),hudT=0,lineIdx=-1,elapsed=0;
     const range=seeRange(underglowOn,underglowOn);
@@ -370,13 +423,14 @@ export default function App(){
             if(e.def.boss){fireProj(from,to.clone().add(new THREE.Vector3(2.5,1,0)),34,true,0xff5577);
               fireProj(from,to.clone().add(new THREE.Vector3(-2.5,1,0)),34,true,0xff5577);}}}
       }
-      // Alice cage drifts across the background in story windows
-      const cageWindow=(progress>.16&&progress<.32)||(progress>.62&&progress<.82)||progress>.88;
-      cage.visible=!!cageWindow;
-      if(cageWindow){const cp=Math.min(.97,progress+.07);const b=curve.getPointAt(cp);
+      // Alice in her cage floats in the background the WHOLE level:
+      // noticeable, non-interactable, pure DREAMFALL foreshadowing.
+      // She is not an objective here — the Queen guards the track exit.
+      cage.visible=true;
+      {const cp=Math.min(.985,progress+.055);const b=curve.getPointAt(cp);
         const tan=curve.getTangentAt(cp);const side=new THREE.Vector3().crossVectors(up,tan).normalize();
-        cage.position.copy(b).add(side.multiplyScalar(-30+Math.sin(elapsed*.22)*9));
-        cage.position.y=b.y+13+Math.sin(elapsed*.8)*1.6;cage.rotation.y=elapsed*.25;
+        cage.position.copy(b).add(side.multiplyScalar(-26+Math.sin(elapsed*.18)*7));
+        cage.position.y=b.y+11+Math.sin(elapsed*.7)*1.8;cage.rotation.y=Math.sin(elapsed*.3)*.6;
         aliceMixer?.update(dt);}
       // projectiles
       for(const p of projs){if(p.life<=0)continue;p.life-=dt;p.mesh.position.addScaledVector(p.vel,dt);
@@ -406,12 +460,13 @@ export default function App(){
       if(shake>0){camera.position.x+=(Math.random()-.5)*shake;camera.position.y+=(Math.random()-.5)*shake;shake*=.86;}
       camera.lookAt(ahead.x,ahead.y+1.6,ahead.z);
       camera.fov=68+(speed>1?7:0);camera.updateProjectionMatrix();
-      sky.position.copy(camera.position);
+      sky.position.copy(camera.position);key.position.set(kart.position.x+30,kart.position.y+60,kart.position.z+20);key.target.position.copy(kart.position);
       renderer.render(scene,camera);
       frames++;
       if(now-hudT>250){hudT=now;const queen=encs[encs.length-1]!;
         const li=DIALOGUE.reduce((acc,[p],i)=>progress>=p?i:acc,-1);
         if(li!==lineIdx){lineIdx=li;setLine(li>=0?DIALOGUE[li]![1]:"");}
+        setAliceHelp(false);
         setHud({fps:Math.round(frames*1000/Math.max(1,now-fpsT)),tier,renderer:hud.renderer,
           coins:coins+bank.runCoins,hp:Math.max(0,Math.round(playerHp)),
           boss:progress>.84&&queen.alive?Math.max(0,queen.hp/queen.def.hp):-1,
@@ -441,13 +496,18 @@ export default function App(){
         <h1 style={{fontSize:44,margin:"8px 0",background:"linear-gradient(90deg,#ff007f,#a78bfa,#00f3ff)",
           WebkitBackgroundClip:"text",color:"transparent"}}>Build the kart. xFactor rides it.</h1>
         <p style={{opacity:.85}}>{DREAMWORLD_PROJECT.canon.wakingWorldTie}</p>
-        <p>🪙 {coins} Chaos Coins · Night 1 is now a 4× Wonderland run: both Card Knights, Teapot,
-          Cheshire, Hatter — and the Red Queen waiting at the end. Alice's cage drifts somewhere out there…</p>
+        <XFactorViewer clip="Weapon_Idle" launcherScale={xWeaponForProgress(saveRef.current.nightsCleared).launcherScale}
+          label={`xFactor B2 · weapon tier ${xWeaponForProgress(saveRef.current.nightsCleared).tier}: ${xWeaponForProgress(saveRef.current.nightsCleared).name} — upgrades each Night toward his DREAMFALL launcher`} />
+        <p>🪙 {coins} Chaos Coins · <b>Night 1 — The Queen's Crooked Court</b>: Hearts &amp; Spades Knights, Teapot,
+          Cheshire, Hatter, Phantom Trickster — and the extra-giant Red Queen. Alice's cage drifts in the background the whole ride — a foreshadow, not the objective. The Queen guards the way out.</p>
+        <p style={{opacity:.8,fontSize:13}}>🎮 {padName?`Controller: ${padName} — stick aim · RT/A fire · Start pause · dpad+A menus`:"Controller ready: connect a gamepad — menus, hub, Nightmare Town, Hall of Mirrors and gameplay all support it"}</p>
         {screen==="hub"&&<><div style={{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap",margin:"18px 0"}}>
           <button style={primary} onClick={()=>{sendCoop({t:"start"});setScreen("game");}}>BEGIN THE NIGHT{role!=="solo"?" (COOP)":""}</button>
           <button style={btn} onClick={()=>setScreen("shop")}>Shop</button>
           <button style={btn} onClick={()=>setScreen("guide")}>Kart Guide</button>
-          <button style={btn} onClick={()=>setScreen("settings")}>Settings</button></div>
+          <button style={btn} onClick={()=>setScreen("settings")}>Settings</button>
+          <button style={btn} onClick={()=>setScreen("nightmare")}>🌙 Nightmare Town</button>
+          <button style={btn} onClick={()=>setScreen("hall")}>🪞 Hall of Mirrors</button></div>
           <p style={{opacity:.75}}>{HUD_HINT} · doors: {TAVERN_DOORS.map(d=>d.sign).join(" / ")}</p>
           <div style={{border:"1px solid #7c3aed",borderRadius:14,padding:14,marginTop:14}}>
             <strong>👥 Online Coop — two phones, SAME kart</strong>
@@ -463,6 +523,21 @@ export default function App(){
               <button key={m} style={{...btn,margin:4,padding:"6px 14px",outline:aimMode===m?"2px solid #ff007f":"none"}}
                 onClick={()=>{setAimMode(m);sendCoop({t:"aim",mode:m});}}>{m==="auto"?"🎯 Auto-aim":"👆 Manual aim"}</button>)}</p>}
           </div></>}
+        {screen==="nightmare"&&<><h2>🌙 Nightmare Town</h2>
+          <XFactorViewer clip="WallLean" launcherScale={xWeaponForProgress(saveRef.current.nightsCleared).launcherScale}
+            label="xFactor waits by the cart-parts stalls — drag or use controller stick to look him over" />
+          <p style={{opacity:.85}}>Kart Works parts hunt lives here. Doors: {TAVERN_DOORS.map(d=>d.sign).join(" / ")}.
+            🎮 Controller: stick orbits xFactor, B returns to the Tavern.</p>
+          <button style={btn} onClick={()=>setScreen("hub")}>Return to Tavern</button></>}
+        {screen==="hall"&&<><h2>🪞 Hall of Mirrors</h2>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6}}>
+            <div style={{transform:"scaleX(-1)",opacity:.55}}><XFactorViewer clip="Victory" height={170} launcherScale={xWeaponForProgress(saveRef.current.nightsCleared).launcherScale}/></div>
+            <XFactorViewer clip="Victory" height={190} launcherScale={xWeaponForProgress(saveRef.current.nightsCleared).launcherScale}/>
+            <div style={{transform:"scaleX(-1)",opacity:.55}}><XFactorViewer clip="Victory" height={170} launcherScale={xWeaponForProgress(saveRef.current.nightsCleared).launcherScale}/></div>
+          </div>
+          <p style={{opacity:.85}}>Replay beaten nights — every mirror shows the same xFactor B2, weapon tier {xWeaponForProgress(saveRef.current.nightsCleared).tier}.
+            🎮 Controller: stick orbits, B returns.</p>
+          <button style={btn} onClick={()=>setScreen("hub")}>Return to Tavern</button></>}
         {screen==="shop"&&<><h2>Shop</h2>{UPGRADES.filter(u=>u.kind==="buyable").map(u=>
           <p key={u.id}>{u.name} — {u.cost}c (Night {u.stage}+) · {u.desc}{" "}
             <button style={btn} disabled={owned.includes(u.id)||coins<u.cost} onClick={()=>buy(u.id)}>
@@ -470,8 +545,8 @@ export default function App(){
           <button style={btn} onClick={()=>setScreen("hub")}>Return to Tavern</button></>}
         {screen==="guide"&&<><h2>Kart Guide</h2><p style={{textAlign:"left"}}>
           You build the kart, xFactor rides it. Tap enemies to shoot — no autofire, every shot is yours.
-          Wonderland enemies stand and fight on floating air-ground platforms: treat the sky like solid land.
-          Watch the background for Alice's cage. The Red Queen stalls the rail at the end — bring her down to finish.
+          Crooked Court enemies (Knights, Teapot, Cheshire, Hatter, Phantom Trickster) stand and fight on floating air-ground platforms.
+          Alice floats in her cage in the background all level (non-interactable foreshadowing). The extra-giant Red Queen guards the track and opposes you leaving her realm — bring her down to ride out. Your star weapon upgrades each Night until it becomes his DREAMFALL X-Shuriken Launcher. 🎮 Controller: right stick aim, RT/A fire, Start pause.
           Chaos Coins bank win or lose.</p><button style={btn} onClick={()=>setScreen("hub")}>Return to Tavern</button></>}
         {screen==="settings"&&<><h2>Settings</h2>
           <p>Ride speed: {[1,2,4].map(s=><button key={s} style={{...btn,margin:4,outline:speed===s?"2px solid #ff007f":"none"}}
@@ -498,6 +573,10 @@ export default function App(){
           background:"linear-gradient(90deg,#ff0033,#ff77cc)",borderRadius:6}}/></div></div>}
       <div ref={mount} style={{flex:1,minHeight:0,touchAction:"none",position:"relative"}}
         onPointerDown={e=>fireRef.current?.(e.clientX,e.clientY)}>
+        {reticle.on&&<div aria-hidden style={{position:"absolute",left:`${reticle.x*100}%`,top:`${reticle.y*100}%`,
+          transform:"translate(-50%,-50%)",fontSize:30,color:"#ff2d95",textShadow:"0 0 10px #ff2d95",pointerEvents:"none"}}>✕</div>}
+        {aliceHelp&&<div style={{position:"absolute",left:12,top:12,background:"rgba(69,10,10,.85)",border:"1px solid #ff77cc",
+          borderRadius:14,padding:"8px 12px",pointerEvents:"none",fontWeight:800}}>🆘 Alice: “HELP ME!”</div>}
         {line&&<div style={{position:"absolute",left:12,right:12,bottom:14,background:"rgba(10,2,30,.78)",
           border:"1px solid #7c3aed",borderRadius:14,padding:"10px 14px",pointerEvents:"none"}}>{line}</div>}
         {screen==="pause"&&<div style={{position:"absolute",inset:0,display:"grid",placeItems:"center",background:"rgba(5,0,20,.7)"}}>

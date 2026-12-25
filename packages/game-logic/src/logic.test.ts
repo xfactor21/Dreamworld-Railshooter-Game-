@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ABILITIES, AbilityState, CUSTOM_PARTS, CoinBank, HUD_HINT, NIGHTS, TAVERN_DOORS, UPGRADES,
   buyUpgrade, bylineOpacity, coinPayout, devTapUnlock, migrateDreamSave, nextLevelName, partState,
-  planWaves, projectileTtl, railSpeedMultiplier, seeRange, shouldShowKartGuide, validateOverrides, validateTrack } from "./index";
+  planWaves, projectileTtl, X_WEAPON_TIERS, xWeaponForNight, xWeaponForProgress, mapGamepad, padAxis, padMenuStep, railSpeedMultiplier, seeRange, shouldShowKartGuide, validateOverrides, validateTrack } from "./index";
 
 describe("0.12 waves", () => {
   it("counts 36/36/38/42 with phase mixes", () => {
@@ -311,4 +311,16 @@ describe("coop messages: aim/mortar/start + enriched state (backward compat)", (
       payload: { progress: 0.5, hp: 80, enemies: [{ id: "queen", hp: -5 }] } }).ok).toBe(false);
     expect(() => createCoopMessage("mortar", "join-abcdef", "b", 0, { charge: 2 }, 1)).toThrow(/charge/);
   });
+});
+
+describe("0.16 weapon progression + controller",()=>{
+ it("weapon starts slow, upgrades each night to DREAMFALL launcher",()=>{
+  expect(xWeaponForNight(1).cooldownSec).toBeGreaterThan(xWeaponForNight(2).cooldownSec);
+  expect(xWeaponForNight(4)).toMatchObject({name:"X-Shuriken Launcher",damage:47,cooldownSec:0.38,mag:12});
+  expect(xWeaponForNight(99).tier).toBe(4); expect(xWeaponForProgress(0).tier).toBe(1);
+  expect(xWeaponForProgress(1).tier).toBe(2); expect(X_WEAPON_TIERS).toHaveLength(4);});
+ it("gamepad mapping: sticks aim, RT fire, dpad menu, deadzone",()=>{
+  const b=Array.from({length:17},()=>({pressed:false,value:0})); b[7]={pressed:true,value:1}; b[13]={pressed:true,value:1};
+  const p=mapGamepad([0,0,0.8,-0.5],b); expect(p.fire).toBe(true); expect(p.aimX).toBeGreaterThan(0.5);
+  expect(padMenuStep(p)).toBe(1); expect(padAxis(0.05)).toBe(0); expect(mapGamepad([],[]).fire).toBe(false);});
 });
