@@ -91,7 +91,7 @@ export default function App(){
   // Controller everywhere: menus (dpad/stick + A/B), hub/town/hall orbit
   // (viewer reads stick), gameplay aim reticle + RT/A fire, Start pause.
   useEffect(()=>{
-    let raf=0; const prev={fire:false,confirm:false,back:false,pause:false,step:0};
+    let raf=0; const prev={fire:false,confirm:false,back:false,pause:false,step:0,switchWeapon:false,reload:false,melee:false,equipment:false,sprint:false};
     const onPad=(e:GamepadEvent)=>setPadName(e.gamepad.id.slice(0,42));
     addEventListener("gamepadconnected",onPad);
     const tick=()=>{raf=requestAnimationFrame(tick);
@@ -100,9 +100,14 @@ export default function App(){
       const p=mapGamepad(pad.axes,pad.buttons); const scr=screenRef.current;
       if(scr==="game"){
         const r=reticleRef.current;
-        const nx=Math.min(.98,Math.max(.02,r.x+p.aimX*.016)), ny=Math.min(.95,Math.max(.05,r.y+p.aimY*.016));
+        const aimStep=p.zoom?.006:.016; // LT = Halo zoom: precision aim
+        const nx=Math.min(.98,Math.max(.02,r.x+p.aimX*aimStep)), ny=Math.min(.95,Math.max(.05,r.y+p.aimY*aimStep));
         if(nx!==r.x||ny!==r.y||!r.on)setReticle({x:nx,y:ny,on:true});
         if(p.fire&&!prev.fire)fireRef.current?.(nx*innerWidth,ny*innerHeight);
+        if(p.melee&&!prev.melee)fireRef.current?.(innerWidth/2,innerHeight/2); // RB melee star-burst at center
+        if(p.switchWeapon&&!prev.switchWeapon){const m=aimRef.current==="auto"?"manual":"auto";setAimMode(m);sendCoop({t:"aim",mode:m});} // Y
+        if(p.equipment&&!prev.equipment)setSpeed(v=>v>=4?1:v*2); // LB equipment: ride boost cycle
+        if(p.sprint&&!prev.sprint)setSpeed(v=>v===1?2:1); // LS click sprint
         if(p.pause&&!prev.pause)setScreen("pause");
       }else if(scr==="pause"){
         if((p.pause&&!prev.pause)||(p.confirm&&!prev.confirm))setScreen("game");
@@ -118,7 +123,7 @@ export default function App(){
         if(p.confirm&&!prev.confirm)(document.activeElement as HTMLButtonElement)?.click?.();
         if(p.back&&!prev.back&&scr!=="hub")setScreen("hub");
       }
-      prev.fire=p.fire;prev.confirm=p.confirm;prev.back=p.back;prev.pause=p.pause;
+      prev.fire=p.fire;prev.confirm=p.confirm;prev.back=p.back;prev.pause=p.pause;prev.switchWeapon=p.switchWeapon;prev.reload=p.reload;prev.melee=p.melee;prev.equipment=p.equipment;prev.sprint=p.sprint;
     };
     raf=requestAnimationFrame(tick);
     return()=>{cancelAnimationFrame(raf);removeEventListener("gamepadconnected",onPad);};
@@ -500,7 +505,7 @@ export default function App(){
           label={`xFactor B2 · weapon tier ${xWeaponForProgress(saveRef.current.nightsCleared).tier}: ${xWeaponForProgress(saveRef.current.nightsCleared).name} — upgrades each Night toward his DREAMFALL launcher`} />
         <p>🪙 {coins} Chaos Coins · <b>Night 1 — The Queen's Crooked Court</b>: Hearts &amp; Spades Knights, Teapot,
           Cheshire, Hatter, Phantom Trickster — and the extra-giant Red Queen. Alice's cage drifts in the background the whole ride — a foreshadow, not the objective. The Queen guards the way out.</p>
-        <p style={{opacity:.8,fontSize:13}}>🎮 {padName?`Controller: ${padName} — stick aim · RT/A fire · Start pause · dpad+A menus`:"Controller ready: connect a gamepad — menus, hub, Nightmare Town, Hall of Mirrors and gameplay all support it"}</p>
+        <p style={{opacity:.8,fontSize:13}}>🎮 {padName?`Controller: ${padName} — Halo layout: RT fire · LT zoom · RB melee · LB boost · Y switch aim · X reload · RS aim · Start pause`:"Controller ready: connect a gamepad — menus, hub, Nightmare Town, Hall of Mirrors and gameplay all support it"}</p>
         {screen==="hub"&&<><div style={{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap",margin:"18px 0"}}>
           <button style={primary} onClick={()=>{sendCoop({t:"start"});setScreen("game");}}>BEGIN THE NIGHT{role!=="solo"?" (COOP)":""}</button>
           <button style={btn} onClick={()=>setScreen("shop")}>Shop</button>
@@ -546,7 +551,7 @@ export default function App(){
         {screen==="guide"&&<><h2>Kart Guide</h2><p style={{textAlign:"left"}}>
           You build the kart, xFactor rides it. Tap enemies to shoot — no autofire, every shot is yours.
           Crooked Court enemies (Knights, Teapot, Cheshire, Hatter, Phantom Trickster) stand and fight on floating air-ground platforms.
-          Alice floats in her cage in the background all level (non-interactable foreshadowing). The extra-giant Red Queen guards the track and opposes you leaving her realm — bring her down to ride out. Your star weapon upgrades each Night until it becomes his DREAMFALL X-Shuriken Launcher. 🎮 Controller: right stick aim, RT/A fire, Start pause.
+          Alice floats in her cage in the background all level (non-interactable foreshadowing). The extra-giant Red Queen guards the track and opposes you leaving her realm — bring her down to ride out. Your star weapon upgrades each Night until it becomes his DREAMFALL X-Shuriken Launcher. 🎮 Halo layout: RT fire, LT zoom/precision aim, RB melee, LB boost, Y switch aim, X reload, A jump/confirm, B back, LS move/sprint, RS aim, Start pause.
           Chaos Coins bank win or lose.</p><button style={btn} onClick={()=>setScreen("hub")}>Return to Tavern</button></>}
         {screen==="settings"&&<><h2>Settings</h2>
           <p>Ride speed: {[1,2,4].map(s=><button key={s} style={{...btn,margin:4,outline:speed===s?"2px solid #ff007f":"none"}}

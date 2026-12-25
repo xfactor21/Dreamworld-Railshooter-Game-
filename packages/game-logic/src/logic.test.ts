@@ -321,6 +321,6 @@ describe("0.16 weapon progression + controller",()=>{
   expect(xWeaponForProgress(1).tier).toBe(2); expect(X_WEAPON_TIERS).toHaveLength(4);});
  it("gamepad mapping: sticks aim, RT fire, dpad menu, deadzone",()=>{
   const b=Array.from({length:17},()=>({pressed:false,value:0})); b[7]={pressed:true,value:1}; b[13]={pressed:true,value:1};
-  const p=mapGamepad([0,0,0.8,-0.5],b); expect(p.fire).toBe(true); expect(p.aimX).toBeGreaterThan(0.5);
+  const p=mapGamepad([0,0,0.8,-0.5],b); expect(p.fire).toBe(true); expect(p.zoom).toBe(false); b[6]={pressed:true,value:1}; expect(mapGamepad([0,0,0,0],b).zoom).toBe(true); expect(p.aimX).toBeGreaterThan(0.5);
   expect(padMenuStep(p)).toBe(1); expect(padAxis(0.05)).toBe(0); expect(mapGamepad([],[]).fire).toBe(false);});
 });

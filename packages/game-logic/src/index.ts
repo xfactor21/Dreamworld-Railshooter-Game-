@@ -817,17 +817,22 @@ export function padAxis(v:number, deadzone = PAD_DEADZONE): number {
   const s = Math.sign(v); return s * Math.min(1, (Math.abs(v) - deadzone) / (1 - deadzone));
 }
 export interface PadState { aimX:number; aimY:number; moveX:number; moveY:number;
-  fire:boolean; confirm:boolean; back:boolean; pause:boolean; up:boolean; down:boolean; left:boolean; right:boolean }
-/** Map a standard-mapping gamepad snapshot (axes/buttons arrays) to game
- *  intent. Left stick/dpad = menu + hub move, right stick (or left) = aim,
- *  RT/R2 or A or RB = fire/confirm, B = back, Start = pause. */
+  fire:boolean; zoom:boolean; melee:boolean; equipment:boolean; switchWeapon:boolean;
+  reload:boolean; jump:boolean; sprint:boolean;
+  confirm:boolean; back:boolean; pause:boolean; up:boolean; down:boolean; left:boolean; right:boolean }
+/** Halo default layout (standard mapping): RT fire, LT zoom/precision aim,
+ *  RB melee, LB equipment, Y switch weapon/aim mode, X reload/interact,
+ *  A jump (menu confirm), B back/crouch, LS move + click sprint, RS aim,
+ *  dpad menu, Start/Menu pause. */
 export function mapGamepad(axes: readonly number[], buttons: readonly {pressed:boolean;value:number}[]): PadState {
   const ax = (i:number)=>padAxis(axes[i] ?? 0);
   const btn = (i:number)=>!!buttons[i]?.pressed || (buttons[i]?.value ?? 0) > 0.4;
   const lx=ax(0), ly=ax(1), rx=ax(2), ry=ax(3);
   return {
     aimX: rx || lx, aimY: ry || ly, moveX: lx, moveY: ly,
-    fire: btn(7) || btn(5) || btn(0), confirm: btn(0), back: btn(1), pause: btn(9),
+    fire: btn(7), zoom: btn(6), melee: btn(5), equipment: btn(4),
+    switchWeapon: btn(3), reload: btn(2), jump: btn(0), sprint: btn(10),
+    confirm: btn(0), back: btn(1), pause: btn(9),
     up: btn(12) || ly < -0.55, down: btn(13) || ly > 0.55,
     left: btn(14) || lx < -0.55, right: btn(15) || lx > 0.55,
   };
