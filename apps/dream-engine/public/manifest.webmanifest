@@ -1,0 +1,9 @@
+{
+  "name": "Dream Engine",
+  "short_name": "DreamEngine",
+  "display": "fullscreen",
+  "background_color": "#0e041d",
+  "theme_color": "#ff007f",
+  "start_url": "/",
+  "icons": []
+}

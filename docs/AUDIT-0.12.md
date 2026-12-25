@@ -1,0 +1,5 @@
+# Audit — Dreamworld BUILD 0.12 (live Dec 10) vs local source
+- Live: dreamworld.planet-x.co + itch.io, 149/149 checks at ship. Dist = ONE 31.8MB self-contained HTML (music+art+Phantom GLB base64-embedded). Great for itch, terrible for iteration: no code-splitting, no streaming, full re-download every update, no CDN caching granularity.
+- Local Omni3D repo (v2.6.0, ~15.8k LOC src, 25 test files) lags live: examples/dreamworld App.jsx still says BUILD 0.01. Source-of-truth drift is the #1 production risk — 0.13 monorepo + manifest versioning fixes it; legacy code ports module-by-module, not big-bang.
+- Strengths to preserve: spline rail + stable camera, role-based enemies, weapon tiers, hub/tavern, Kart Works stage-gated parts, dialogue timeline (lines 1–37 recorded; line 37 reword still owed), coop, SFX library, builder picker/viewport.
+- Gaps vs AAA production: no TS, no fixed-step determinism guarantee, no perf governor/budgets in CI, assets embedded not streamed, save format unversioned, builder and game share code by import path not by schema contract.
