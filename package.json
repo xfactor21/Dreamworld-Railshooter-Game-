@@ -1,19 +1,25 @@
 {
-  "name": "dreamworld-production",
-  "version": "0.16.0",
+  "name": "xfactor-in-dreamworld",
   "private": true,
-  "packageManager": "pnpm@12.9.1",
+  "version": "0.0.1",
+  "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @dreamworld/game dev",
-    "dev:engine": "pnpm --filter @dreamworld/dream-engine dev",
-    "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck",
-    "test": "vitest run",
-    "audit": "node tools/audit.mjs",
-    "qa": "pnpm typecheck && pnpm test && pnpm build && node tools/audit.mjs"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.170.0"
   },
   "devDependencies": {
-    "typescript": "^5.9.0",
-    "vitest": "4.1.12"
-  }
+    "@tailwindcss/vite": "^4.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.0",
+    "vite": "^6.0.0",
+    "vite-plugin-singlefile": "^2.0.3"
+  },
+  "buildNumber": "0.12"
 }
